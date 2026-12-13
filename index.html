@@ -20,7 +20,7 @@ button.pri{background:#2f6fd6;color:#fff;border-color:#1d4b96}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 #wires path{fill:none;stroke-width:2.5}
-#wires path.hit{stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}
+#wires path.hit{stroke:transparent;stroke-width:22;pointer-events:stroke;cursor:pointer}
 #wires path.sel{stroke-width:4.5;filter:drop-shadow(0 0 3px #fff)}
 .node{position:absolute;left:0;top:0;min-width:150px;background:var(--panel);border:1px solid #111;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .node.sel{outline:2px solid var(--sel)}.node.err{outline:2px solid #e44}
@@ -35,6 +35,9 @@ button.pri{background:#2f6fd6;color:#fff;border-color:#1d4b96}
 .port.on{background:var(--c)}
 .port::after{content:'';position:absolute;inset:-10px}
 .port.pending{box-shadow:0 0 0 4px #fff}
+.port.snap{box-shadow:0 0 0 5px #fff,0 0 14px 6px var(--c);background:var(--c)}
+.node.lift{box-shadow:0 14px 34px rgba(0,0,0,.75);outline:2px solid #fff}
+@media (pointer:coarse){.nh{padding-top:9px;padding-bottom:9px}}
 .lbl small{color:var(--dim);margin-left:1px}
 .inl{display:flex;gap:2px;align-items:center;margin-left:4px;padding-right:8px}
 .sc{color:var(--dim);cursor:ew-resize;padding:2px 2px;touch-action:none}
@@ -50,19 +53,38 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
 
 <div id="bar">
   <span class="title">Shader Graph Sim</span>
-  <button class="pri" id="b_lib">📚 Library</button>
-  <button id="b_daily" style="position:relative">🎯 Daily<i id="ddot"></i></button>
-  <button id="b_add">+ Node</button>
-  <button id="b_nodes" title="Node reference">📖 Nodes</button>
-  <button id="b_undo" title="Undo (Ctrl+Z)">↶ Undo</button>
-  <button id="b_redo" title="Redo (Ctrl+Shift+Z)">↷</button>
-  <button id="b_del" title="Delete selection (Del)">Delete</button>
-  <button id="b_dup" title="Duplicate (Ctrl+D)">Duplicate</button>
-  <button id="b_fit" title="Frame all (F)">Fit</button>
-  <button id="b_code">Code</button>
-  <select id="b_file" aria-label="File"><option value="">File…</option><option value="copy">Copy graph JSON</option><option value="paste">Paste graph JSON…</option><option value="ld">Load .json file…</option><option value="new">New empty graph</option></select>
+  <div class="grp" id="g_learn"><span class="gl">Learn</span>
+    <button class="pri" id="b_lib">📚 Library</button>
+    <button id="b_nodes" title="Node reference">📖 Nodes</button>
+    <button id="b_daily" style="position:relative">🎯 Daily<i id="ddot"></i></button>
+  </div>
+  <div class="grp" id="g_build"><span class="gl">Build</span>
+    <button id="b_add"><b>＋</b><span>Node</span></button>
+    <button id="b_undo" title="Undo (Ctrl+Z)"><b>↶</b><span>Undo</span></button>
+    <button id="b_redo" title="Redo (Ctrl+Shift+Z)"><b>↷</b><span>Redo</span></button>
+    <button id="b_del" title="Delete selection (Del)"><b>✕</b><span>Delete</span></button>
+    <button id="b_dup" title="Duplicate (Ctrl+D)"><b>⧉</b><span>Duplicate</span></button>
+    <button id="b_fit" title="Frame all (F)"><b>⤢</b><span>Fit</span></button>
+    <button id="b_code" title="Generated code"><b>&lt;/&gt;</b><span>Code</span></button>
+    <select id="b_file" aria-label="File"><option value="">File…</option><option value="copy">Copy graph JSON</option><option value="paste">Paste graph JSON…</option><option value="ld">Load .json file…</option><option value="new">New empty graph</option></select>
+  </div>
 </div>
 
+<style>
+.grp{display:flex;align-items:center;gap:5px;padding:3px 5px 3px 9px;border-radius:7px;background:#2e2e2e;border:1px solid #1a1a1a}
+.gl{font-size:11px;color:#9a9a9a;margin-right:3px}
+#g_build button b{font-weight:600;margin-right:4px}#b_file{max-width:96px}
+@media (max-width:760px){
+  #bar{gap:6px}#bar .title{display:none}
+  #g_learn{flex:1;justify-content:space-between;padding:3px 4px}#g_learn .gl{display:none}#g_learn button{flex:1;padding:6px 4px}
+  #g_build{position:fixed;left:0;right:0;bottom:0;height:58px;border-radius:0;border:0;border-top:1px solid #111;background:#252525;padding:4px 6px calc(4px + env(safe-area-inset-bottom));gap:2px;justify-content:space-between;z-index:20;overflow-x:auto}
+  #g_build .gl{display:none}
+  #g_build button{flex:1;min-width:46px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;background:transparent;border:0;font-size:10px;color:#cfcfcf}
+  #g_build button b{font-size:17px;margin:0;line-height:1.1}#g_build button:disabled{opacity:.35}
+  #g_build select{max-width:70px;font-size:11px;padding:4px}
+  #graph{bottom:58px}#pvp{bottom:66px}
+}
+</style>
 <div id="graph"><div id="world"><svg id="wires"></svg></div></div>
 
 <style>
@@ -558,8 +580,8 @@ function renderNodes(){world.querySelectorAll('.node').forEach(n=>n.remove());po
 function portPos(n,d,p){const el=portEls.get(n+':'+d+':'+p);if(!el)return null;const r=el.getBoundingClientRect(),w=world.getBoundingClientRect(),s=S.view.s;return [(r.left+r.width/2-w.left)/s,(r.top+r.height/2-w.top)/s];}
 const curve=(a,b)=>{const dx=Math.max(30,Math.abs(b[0]-a[0])*0.5);return `M${a[0]},${a[1]} C${a[0]+dx},${a[1]} ${b[0]-dx},${b[1]} ${b[0]},${b[1]}`;};
 function drawWires(){let h='';S.edges.forEach((e,k)=>{const a=portPos(e.from[0],'out',e.from[1]),b=portPos(e.to[0],'in',e.to[1]);if(!a||!b)return;const src=NM.get(e.from[0]);const c=curve(a,b);
-  h+=`<path d="${c}" stroke="${PCOL[outDims(src,e.from[1])]||'#ccc'}"${k===selEdge?' class="sel"':''}/><path class="hit" data-e="${k}" d="${c}"/>`;});
-  svg.innerHTML=h+'<path id="tmpw" d="" stroke="#fff" stroke-dasharray="6 4"/>';}
+  h+=`<path vector-effect="non-scaling-stroke" d="${c}" stroke="${PCOL[outDims(src,e.from[1])]||'#ccc'}"${k===selEdge?' class="sel"':''}/><path vector-effect="non-scaling-stroke" class="hit" data-e="${k}" d="${c}"/>`;});
+  svg.innerHTML=h+'<path id="tmpw" vector-effect="non-scaling-stroke" d="" stroke="#fff" stroke-dasharray="6 4"/>';}
 function renderSel(){world.querySelectorAll('.node').forEach(el=>el.classList.toggle('sel',sel.has(+el.dataset.id)));drawWires();updBar();}
 function applyView(){const v=S.view;world.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`;const gs=24*v.s;graphEl.style.backgroundSize=`${gs}px ${gs}px`;graphEl.style.backgroundPosition=`${v.x}px ${v.y}px`;}
 function updBar(){$('#b_undo').disabled=!undoS.length;$('#b_redo').disabled=!redoS.length;const any=[...sel].some(id=>NM.get(id)&&NM.get(id).type!=='Master');$('#b_del').disabled=!(any||selEdge>=0);$('#b_dup').disabled=!any;}
@@ -576,55 +598,75 @@ function fit(){const els=[...world.querySelectorAll('.node')];if(!els.length)ret
 let drag=null,lpTimer=0,pendingTap=null,editPre=null;const ptrs=new Map();let lastPtr={x:innerWidth/2,y:innerHeight/2};
 function clearPending(){if(pendingTap){const el=portEls.get(pendingTap.n+':'+pendingTap.d+':'+pendingTap.p);el&&el.classList.remove('pending');}pendingTap=null;}
 graphEl.addEventListener('contextmenu',e=>{e.preventDefault();if(!e.target.closest('input,select'))openSearch(e.clientX,e.clientY);});
+const isTouch=e=>e.pointerType!=='mouse';
+let snapEl=null;
+function setSnap(el){if(snapEl===el)return;if(snapEl)snapEl.classList.remove('snap');snapEl=el;if(el)el.classList.add('snap');}
+function nearestPort(cx,cy,R,dir,notNode){let best=null,bd=R;for(const p of portEls.values()){if(dir&&p.dataset.d!==dir)continue;if(notNode!=null&&+p.dataset.n===notNode)continue;const r=p.getBoundingClientRect();if(!r.width)continue;const d=Math.hypot(r.left+r.width/2-cx,r.top+r.height/2-cy);if(d<bd){bd=d;best=p;}}return best;}
+function cancelDrag(){if(!drag)return;clearTimeout(lpTimer);const d=drag;drag=null;setSnap(null);
+  if(d.kind==='node'&&d.moved){for(const [id,x,y] of d.start){const nd=NM.get(id);if(nd){nd.x=x;nd.y=y;}}renderNodes();}
+  else if(d.kind==='wire'){const tw=$('#tmpw');tw&&tw.setAttribute('d','');if(d.detached)restore(d.pre);}
+  world.querySelectorAll('.node.lift').forEach(n=>n.classList.remove('lift'));}
 graphEl.addEventListener('pointerdown',e=>{
-  if(e.button===2)return;lastPtr={x:e.clientX,y:e.clientY};const t=e.target;
-  if(t.closest('.sc')){startScrub(e,t.closest('.sc'));return;}
-  if(t.closest('input,select,button,textarea'))return;
+  if(e.button===2)return;lastPtr={x:e.clientX,y:e.clientY};const t=e.target,touch=isTouch(e);
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(ptrs.size===2&&drag&&drag.kind==='pan'){startPinch();return;}
-  if(ptrs.size>1)return;
+  if(ptrs.size>=2){if(drag&&drag.kind==='scrub'){pushUndo(drag.pre);}cancelDrag();startPinch();return;}
+  if(t.closest('input,select,button,textarea')){ptrs.delete(e.pointerId);return;}
   graphEl.setPointerCapture(e.pointerId);
-  const port=t.closest('.port');if(port){startWire(e,port);return;}
-  const hit=t.closest('path.hit');if(hit){drag={kind:'edge',e:+hit.dataset.e};return;}
-  const ne=t.closest('.node');if(ne){startNode(e,ne);return;}
-  drag={kind:'pan',sx:e.clientX,sy:e.clientY,vx:S.view.x,vy:S.view.y,moved:false};
-  clearTimeout(lpTimer);lpTimer=setTimeout(()=>{if(drag&&drag.kind==='pan'&&!drag.moved){drag=null;ptrs.clear();openSearch(e.clientX,e.clientY,pendingTap);}},550);
+  // ports win over everything else, found in screen space so they stay easy to hit when zoomed out
+  const inNode=!!t.closest('.node');const port=t.closest('.port')||nearestPort(e.clientX,e.clientY,touch?(inNode?20:30):(inNode?6:10));
+  if(port){startWire(e,port);return;}
+  if(t.closest('.sc')){startScrub(e,t.closest('.sc'));return;}
+  const hit=t.closest('path.hit');if(hit){drag={kind:'edge',e:+hit.dataset.e,sx:e.clientX,sy:e.clientY,vx:S.view.x,vy:S.view.y,touch};return;}
+  const ne=t.closest('.node');
+  if(ne&&(!touch||t.closest('.nh'))){startNode(e,ne);return;}
+  // background (or a node body on touch): pan. On a node body, holding still lifts the node so it can be moved.
+  drag={kind:'pan',sx:e.clientX,sy:e.clientY,vx:S.view.x,vy:S.view.y,moved:false,touch,tapNode:ne?+ne.dataset.id:null};
+  clearTimeout(lpTimer);
+  if(ne)lpTimer=setTimeout(()=>{if(drag&&drag.kind==='pan'&&!drag.moved){ne.classList.add('lift');startNode({clientX:drag.sx,clientY:drag.sy,shiftKey:false,ctrlKey:false,metaKey:false,pointerType:'touch'},ne);drag.lifted=true;}},380);
+  else lpTimer=setTimeout(()=>{if(drag&&drag.kind==='pan'&&!drag.moved){drag=null;ptrs.clear();openSearch(e.clientX,e.clientY,pendingTap);}},550);
 });
-graphEl.addEventListener('pointermove',e=>{lastPtr={x:e.clientX,y:e.clientY};if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(!drag)return;
-  if(drag.kind==='pan'){const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(Math.hypot(dx,dy)>6){drag.moved=true;clearTimeout(lpTimer);}S.view.x=drag.vx+dx;S.view.y=drag.vy+dy;applyView();}
+function moveDrag(cx,cy){if(!drag)return;
+  if(drag.kind==='pan'){const dx=cx-drag.sx,dy=cy-drag.sy;if(!drag.moved&&Math.hypot(dx,dy)>(drag.touch?10:5)){drag.moved=true;clearTimeout(lpTimer);}if(drag.moved){S.view.x=drag.vx+dx;S.view.y=drag.vy+dy;applyView();}}
+  else if(drag.kind==='edge'){if(Math.hypot(cx-drag.sx,cy-drag.sy)>(drag.touch?10:5)){drag={kind:'pan',sx:drag.sx,sy:drag.sy,vx:drag.vx,vy:drag.vy,moved:true,touch:drag.touch};moveDrag(cx,cy);}}
   else if(drag.kind==='pinch')updPinch();
-  else if(drag.kind==='node'){const s=S.view.s,dx=(e.clientX-drag.sx)/s,dy=(e.clientY-drag.sy)/s;if(Math.hypot(dx*s,dy*s)>4)drag.moved=true;if(!drag.moved)return;
+  else if(drag.kind==='node'){const w=toWorld(cx,cy),dx=w[0]-drag.w0[0],dy=w[1]-drag.w0[1];if(!drag.moved&&Math.hypot(cx-drag.sx,cy-drag.sy)>(drag.touch?8:4))drag.moved=true;if(!drag.moved)return;
     for(const [id,x,y] of drag.start){const nd=NM.get(id);nd.x=Math.round(x+dx);nd.y=Math.round(y+dy);const el=world.querySelector(`.node[data-id="${id}"]`);if(el)el.style.transform=`translate(${nd.x}px,${nd.y}px)`;}drawWires();}
-  else if(drag.kind==='wire'){if(!drag.moved&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>6){drag.moved=true;clearPending();
-      if(drag.detach){const ex=drag.detach;S.edges.splice(S.edges.indexOf(ex),1);reindex();ver++;drag.from={n:ex.from[0],p:ex.from[1],d:'out'};renderNodes();}}
-    if(drag.moved)updTmp(e.clientX,e.clientY);}
-  else if(drag.kind==='scrub'){const dx=e.clientX-drag.sx;if(Math.abs(dx)>2)drag.moved=true;const step=Math.max(0.01,Math.abs(drag.v0)*0.01)*(e.shiftKey?0.1:1);const nv=+(drag.v0+dx*step).toFixed(4);
-    const v=(drag.nd.values[drag.inp.id]||drag.inp.def).slice();if(drag.td===1)v.fill(nv);else v[drag.k]=nv;drag.nd.values[drag.inp.id]=v;if(drag.input)drag.input.value=nv;bumpValues();}
-});
+  else if(drag.kind==='wire'){if(!drag.moved&&Math.hypot(cx-drag.sx,cy-drag.sy)>(drag.touch?10:5)){drag.moved=true;clearPending();
+      if(drag.detach){const ex=drag.detach;S.edges.splice(S.edges.indexOf(ex),1);reindex();ver++;drag.from={n:ex.from[0],p:ex.from[1],d:'out'};drag.detached=true;renderNodes();}}
+    if(drag.moved){const want=drag.from.d==='out'?'in':'out';const tgt=nearestPort(cx,cy,drag.touch?44:26,want,drag.from.n);setSnap(tgt);
+      if(tgt){const r=tgt.getBoundingClientRect();updTmp(r.left+r.width/2,r.top+r.height/2);}else updTmp(cx,cy);}}
+  else if(drag.kind==='scrub'){const dx=cx-drag.sx;if(Math.abs(dx)>2)drag.moved=true;const step=Math.max(0.01,Math.abs(drag.v0)*0.01);const nv=+(drag.v0+dx*step).toFixed(4);
+    const v=(drag.nd.values[drag.inp.id]||drag.inp.def).slice();if(drag.td===1)v.fill(nv);else v[drag.k]=nv;drag.nd.values[drag.inp.id]=v;if(drag.input)drag.input.value=nv;bumpValues();}}
+graphEl.addEventListener('pointermove',e=>{lastPtr={x:e.clientX,y:e.clientY};if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(drag&&drag.kind!=='pinch'&&drag.pid!=null&&drag.pid!==e.pointerId)return;moveDrag(e.clientX,e.clientY);});
+// while dragging a node or a wire near the edge of the graph, scroll the view
+function edgeScroll(){if(!drag||!drag.moved||(drag.kind!=='node'&&drag.kind!=='wire'))return;const g=graphEl.getBoundingClientRect(),m=36;let vx=0,vy=0;
+  if(lastPtr.x<g.left+m)vx=1;else if(lastPtr.x>g.right-m)vx=-1;if(lastPtr.y<g.top+m)vy=1;else if(lastPtr.y>g.bottom-m)vy=-1;
+  if(!vx&&!vy)return;S.view.x+=vx*8;S.view.y+=vy*8;applyView();moveDrag(lastPtr.x,lastPtr.y);}
 function up(e){ptrs.delete(e.pointerId);clearTimeout(lpTimer);if(!drag)return;const k=drag.kind;
-  if(k==='pinch'){if(ptrs.size===0)drag=null;else{const [p]=ptrs.values();drag={kind:'pan',sx:p.x,sy:p.y,vx:S.view.x,vy:S.view.y,moved:true};}save();return;}
-  const d=drag;drag=null;
-  if(k==='pan'){if(!d.moved){if(pendingTap){const p=pendingTap;openSearch(e.clientX,e.clientY,p);}else{sel.clear();selEdge=-1;renderSel();}}save();}
+  if(k==='pinch'){if(ptrs.size===0)drag=null;else{const [p]=ptrs.values();drag={kind:'pan',sx:p.x,sy:p.y,vx:S.view.x,vy:S.view.y,moved:true,touch:true};}save();return;}
+  if(drag.pid!=null&&drag.pid!==e.pointerId)return;
+  const d=drag;drag=null;setSnap(null);world.querySelectorAll('.node.lift').forEach(n=>n.classList.remove('lift'));
+  if(k==='pan'){if(!d.moved){if(d.tapNode!=null){sel.clear();sel.add(d.tapNode);selEdge=-1;renderSel();}else if(pendingTap){openSearch(e.clientX,e.clientY,pendingTap);}else{sel.clear();selEdge=-1;renderSel();}}save();}
   else if(k==='node'){if(d.moved){pushUndo(d.pre);save();}}
   else if(k==='edge'){selEdge=d.e;sel.clear();renderSel();}
   else if(k==='wire')finishWire(e,d);
-  else if(k==='scrub'){if(d.moved){pushUndo(d.pre);save();}else if(d.input)d.input.focus();}
-}
+  else if(k==='scrub'){if(d.moved){pushUndo(d.pre);save();}else if(d.input)d.input.focus();}}
 graphEl.addEventListener('pointerup',up);graphEl.addEventListener('pointercancel',up);
 graphEl.addEventListener('wheel',e=>{if(e.target.closest('select'))return;e.preventDefault();zoomAt(e.clientX,e.clientY,S.view.s*Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)));},{passive:false});
 function startPinch(){const [a,b]=[...ptrs.values()];clearTimeout(lpTimer);drag={kind:'pinch',d0:Math.hypot(a.x-b.x,a.y-b.y)||1,s0:S.view.s,w:toWorld((a.x+b.x)/2,(a.y+b.y)/2)};for(const id of ptrs.keys())try{graphEl.setPointerCapture(id);}catch(_){}}
 function updPinch(){const [a,b]=[...ptrs.values()];if(!b)return;const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,g=graphEl.getBoundingClientRect();const ns=clamp(drag.s0*Math.hypot(a.x-b.x,a.y-b.y)/drag.d0,0.2,2.5);S.view.s=ns;S.view.x=mx-g.left-drag.w[0]*ns;S.view.y=my-g.top-drag.w[1]*ns;applyView();}
 function startNode(e,ne){const id=+ne.dataset.id;if(e.shiftKey||e.ctrlKey||e.metaKey){sel.has(id)?sel.delete(id):sel.add(id);}else if(!sel.has(id)){sel.clear();sel.add(id);}selEdge=-1;renderSel();
-  drag={kind:'node',sx:e.clientX,sy:e.clientY,pre:snap(),start:[...sel].map(i=>[i,NM.get(i).x,NM.get(i).y]),moved:false};}
-function startWire(e,port){const n=+port.dataset.n,p=port.dataset.p,d=port.dataset.d;drag={kind:'wire',from:{n,p,d},pre:snap(),sx:e.clientX,sy:e.clientY,moved:false,detach:d==='in'?inEdge(n,p):null};}
+  const el=world.querySelector(`.node[data-id="${id}"]`);if(el&&e.pointerType==='touch')el.classList.add('lift');
+  drag={kind:'node',sx:e.clientX,sy:e.clientY,w0:toWorld(e.clientX,e.clientY),pre:snap(),start:[...sel].map(i=>[i,NM.get(i).x,NM.get(i).y]),moved:false,touch:isTouch(e)};}
+function startWire(e,port){const n=+port.dataset.n,p=port.dataset.p,d=port.dataset.d;drag={kind:'wire',from:{n,p,d},pre:snap(),sx:e.clientX,sy:e.clientY,moved:false,touch:isTouch(e),detach:d==='in'?inEdge(n,p):null};}
 function startScrub(e,el){const ne=el.closest('.node'),inl=el.closest('.inl');const nd=NM.get(+ne.dataset.id);const inp=D[nd.type].inputs.find(x=>x.id===inl.dataset.i);const k=+el.dataset.k;
   drag={kind:'scrub',nd,inp,k,td:+inl.dataset.td,input:inl.querySelector(`input[data-k="${k}"]`),v0:+((nd.values[inp.id]||inp.def)[k]??0),sx:e.clientX,pre:snap(),moved:false};graphEl.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});}
 function updTmp(cx,cy){const f=drag.from;const a=portPos(f.n,f.d,f.p);const el=$('#tmpw');if(!a||!el)return;const w=toWorld(cx,cy);el.setAttribute('d',f.d==='out'?curve(a,w):curve(w,a));}
-function portAt(cx,cy,dir){let el=document.elementFromPoint(cx,cy);el=el&&el.closest('.port');if(el&&el.dataset.d===dir)return el;let best=null,bd=30;
-  for(const p of portEls.values()){if(p.dataset.d!==dir)continue;const r=p.getBoundingClientRect();const d=Math.hypot(r.left+r.width/2-cx,r.top+r.height/2-cy);if(d<bd){bd=d;best=p;}}return best;}
+function portAt(cx,cy,dir,touch){let el=document.elementFromPoint(cx,cy);el=el&&el.closest('.port');if(el&&el.dataset.d===dir)return el;return nearestPort(cx,cy,touch?44:26,dir);}
 function tryConnect(a,b,pre){const ok=a.d==='out'?connect(a.n,a.p,b.n,b.p):connect(b.n,b.p,a.n,a.p);if(ok){pushUndo(pre);structural();}else toast("Can't connect — that would create a loop");return ok;}
 function finishWire(e,d){const f=d.from;if(!d.moved){tapPort(f);return;}const tw=$('#tmpw');tw&&tw.setAttribute('d','');
-  const tgt=portAt(e.clientX,e.clientY,f.d==='out'?'in':'out');
+  const tgt=snapEl||portAt(e.clientX,e.clientY,f.d==='out'?'in':'out',d.touch);setSnap(null);
   if(tgt&&+tgt.dataset.n!==f.n){if(tryConnect(f,{n:+tgt.dataset.n,p:tgt.dataset.p},d.pre))return;}
   if(d.detach){pushUndo(d.pre);structural();return;}
   if(!tgt)openSearch(e.clientX,e.clientY,f);}
@@ -1444,6 +1486,7 @@ world.addEventListener('click',e=>{const b=e.target.closest('button[data-act="in
 /* ---------------- frame loop ---------------- */
 let lastT=performance.now();const errEl=$('#err');
 function frame(now){requestAnimationFrame(frame);frameNo++;const dt=Math.min(0.1,(now-lastT)/1000);lastT=now;if(!paused)simT+=dt;
+  edgeScroll();
   if(pendingBump&&now-lastBump>70){ver++;lastBump=now;pendingBump=false;save();}
   if(!gl)return;
   const W=pvp.classList.contains('min')?0:clamp(Math.round(pvc.clientWidth*Math.min(devicePixelRatio||1,2)),64,720);
