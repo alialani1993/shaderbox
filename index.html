@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Shader Graph Sim</title>
-<meta name="claude:search" content="A browser node editor that imitates Unity Shader Graph, with a library of about 50 annotated example graphs, lessons and a daily recreate-the-shader challenge for every day of the year. Add nodes such as noise, voronoi, UV and math, wire them together and watch live previews on each node and on a sphere, quad or rounded die. Includes dice skins such as liquid resin, molten core, holographic foil and nebula. Dark editor look like the Unity graph window. Exports the generated GLSL and an HLSL Custom Function.">
+<meta name="claude:search" content="A browser node editor that imitates Unity Shader Graph, with a library of about 50 annotated example graphs, lessons and a daily recreate-the-shader challenge for every day of the year. Add nodes such as noise, voronoi, UV and math, wire them together and watch live previews on each node and on a sphere, quad or rounded die. Includes dice skins such as liquid resin, molten core, holographic foil and nebula. Dark editor look like the Unity graph window. Has a node reference explaining every node. Exports the generated GLSL and an HLSL Custom Function.">
 <style>
 /* VOICE: a tool, Unity editor dark chrome. IDEA: the Shader Graph window. PICTURE: the graph itself + live previews.
    COLOUR: Unity greys, port colours by vector size. TYPE: system UI. LAYOUT: toolbar, full-bleed graph, floating preview. */
@@ -53,6 +53,7 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
   <button class="pri" id="b_lib">📚 Library</button>
   <button id="b_daily" style="position:relative">🎯 Daily<i id="ddot"></i></button>
   <button id="b_add">+ Node</button>
+  <button id="b_nodes" title="Node reference">📖 Nodes</button>
   <button id="b_undo" title="Undo (Ctrl+Z)">↶ Undo</button>
   <button id="b_redo" title="Redo (Ctrl+Shift+Z)">↷</button>
   <button id="b_del" title="Delete selection (Del)">Delete</button>
@@ -183,6 +184,26 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
     <div class="lbtns"><button id="ccheck" class="pri">Check my graph</button><button id="chint">Hint</button><button id="csol">Show solution</button></div>
     <div id="cres"></div></div></div>
 <div id="dailym" class="modal" hidden><div class="box"><div class="ch"><b style="font-size:14px">Past daily challenges</b><span style="color:#9aa1ab">One challenge per calendar day. Replays are practice and don't change your streak.</span><span class="sp"></span><button id="pastclose">Close</button></div><div id="pastlist"></div></div></div>
+<style>
+.nhb{display:flex;gap:0}.nh button[data-act=info]{color:#8fb4e8;font-size:13px}
+#nrefm .box{max-width:760px}
+#nrq{flex:1;min-width:140px;padding:8px;background:#1c1c1c;border:1px solid #111;border-radius:5px;color:#eee;font-size:16px;outline:none}
+#nrbody{overflow:auto;padding:4px 16px 20px;flex:1;-webkit-user-select:text;user-select:text}
+#nrbody h3{font-size:13px;color:#9aa1ab;margin:16px 0 8px;font-weight:600}
+#nrbody .lc b{font-size:13.5px;color:#fff;font-weight:600}
+#nrbody p{font-size:14px;line-height:1.55;color:#d9dce1;margin:8px 0;max-width:68ch}
+.nrh{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px}
+.nrh h2{margin:2px 0 0;font-size:22px;color:#fff;font-weight:600}.ncat{font-size:11px;color:#9aa1ab}
+#nrbody .nrs{font-size:15px;color:#fff}
+.nrf{display:flex;gap:10px;align-items:baseline;background:#1c1f25;border-radius:6px;padding:9px 12px;margin:10px 0}.nrf span{font-size:11px;color:#9aa1ab}.nrf code{font:13px ui-monospace,Menlo,monospace;color:#cde3ff}
+#nrbody h4{font-size:12.5px;color:#9aa1ab;margin:18px 0 6px;font-weight:600}
+.nrt{border-collapse:collapse;width:100%;font-size:13px}.nrt th{text-align:left;color:#8a8f98;font-weight:500;font-size:11.5px;padding:4px 10px 4px 0;border-bottom:1px solid #333}
+.nrt td{padding:6px 10px 6px 0;border-bottom:1px solid #2a2a2a;vertical-align:top;color:#d9dce1;line-height:1.4}.nrt .nw{white-space:nowrap;color:#b8bec7}
+.nrtip{background:#232b22;border-radius:6px;padding:9px 12px;font-size:13.5px;color:#cfe5c9;margin:12px 0;line-height:1.5}
+.nrc{background:#18191c;border-radius:6px;padding:10px 12px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#cfd8dc;overflow-x:auto;margin:0}
+.nru{display:flex;flex-wrap:wrap;gap:6px}.nru button{font-size:12.5px;min-height:30px;padding:4px 10px}
+</style>
+<div id="nrefm" class="modal" hidden><div class="box"><div class="ch"><button id="nrback" hidden>‹ All nodes</button><b style="font-size:14px">Node reference</b><input id="nrq" placeholder="Search nodes…" autocomplete="off"><button id="nrclose">Close</button></div><div id="nrbody"></div></div></div>
 <div id="toast"></div>
 <input type="file" id="jsonFile" accept=".json,application/json" hidden>
 <input type="file" id="texFile" accept="image/*" hidden>
@@ -522,7 +543,7 @@ function buildNode(nd){const d=D[nd.type],n=dynDims(nd);const el=document.create
   if(d.note){el.className='node note'+(sel.has(nd.id)?' sel':'');el.dataset.id=nd.id;el.style.transform=`translate(${nd.x}px,${nd.y}px)`;const t=String(nd.props.text||''),ed=editNotes.has(nd.id);
     el.innerHTML=`<div class="nh"><span>Note</span><button data-act="ne">${ed?'Done':'Edit'}</button></div>`+(ed?`<textarea data-note rows="${Math.max(3,Math.ceil(t.length/32)+t.split('\n').length)}">${esc(t)}</textarea>`:`<div class="nt">${esc(t)}</div>`);return el;}
   el.className='node'+(nd.type==='Master'?' master':'')+(sel.has(nd.id)?' sel':'');el.dataset.id=nd.id;el.style.transform=`translate(${nd.x}px,${nd.y}px)`;
-  let h=`<div class="nh"><span>${esc(d.title)}</span>${d.outputs.length?`<button data-act="pv" title="Toggle preview">${nd.preview?'▾':'▸'}</button>`:''}</div><div class="nb"><div class="col ins">`;
+  let h=`<div class="nh"><span>${esc(d.title)}</span><span class="nhb"><button data-act="info" title="About this node">ⓘ</button>${d.outputs.length?`<button data-act="pv" title="Toggle preview">${nd.preview?'▾':'▸'}</button>`:''}</span></div><div class="nb"><div class="col ins">`;
   for(const inp of d.inputs){const td=inp.dims==='dyn'?n:inp.dims;const con=!!inEdge(nd.id,inp.id);h+=`<div class="row"><span class="port${con?' on':''}" data-n="${nd.id}" data-p="${inp.id}" data-d="in" style="--c:${PCOL[td]}"></span><span class="lbl">${esc(inp.name)}<small>(${td})</small></span>${con?'':inlineEd(nd,inp,td)}</div>`;}
   h+='</div><div class="col outs">';
   for(const out of d.outputs){const od=outDims(nd,out.id);const con=S.edges.some(e=>e.from[0]===nd.id&&e.from[1]===out.id);h+=`<div class="row"><span class="lbl">${esc(out.name)}<small>(${od})</small></span><span class="port${con?' on':''}" data-n="${nd.id}" data-p="${out.id}" data-d="out" style="--c:${PCOL[od]}"></span></div>`;}
@@ -681,7 +702,7 @@ function syncSettings(){for(const [id,k] of SETS)$('#'+id).value=S.settings[k];$
 for(const [id,k] of SETS)$('#'+id).onchange=e=>{S.settings[k]=e.target.value;ver++;save();};
 $('#s_clip').onchange=e=>{S.settings.clip=e.target.checked;ver++;save();};
 addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')){if(e.key==='Escape')e.target.blur();return;}const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
-  if(k==='escape'){closeSearch();$('#codem').hidden=true;$('#pastem').hidden=true;$('#libm').hidden=true;$('#dailym').hidden=true;clearPending();}
+  if(k==='escape'){closeSearch();$('#codem').hidden=true;$('#pastem').hidden=true;$('#libm').hidden=true;$('#dailym').hidden=true;$('#nrefm').hidden=true;clearPending();}
   else if(k==='delete'||k==='backspace'){delSel();e.preventDefault();}
   else if(mod&&k==='z'){e.shiftKey?redo():undo();e.preventDefault();}
   else if(mod&&k==='y'){redo();e.preventDefault();}
@@ -1306,6 +1327,118 @@ $('#pastclose').onclick=()=>$('#dailym').hidden=true;
 $('#b_daily').onclick=()=>{if(S.challenge&&S.challenge.date===today()){chalEl.hidden=false;chalEl.classList.remove('min');$('#cmin').textContent='–';return;}startChallenge(today());};
 const ctgt=$('#ctgt'),cctx=ctgt.getContext('2d');
 function drawTarget(){if(!S.challenge||chalEl.hidden||chalEl.classList.contains('min')||!gl)return;const ch=DAILY.find(x=>x.id===S.challenge.id);if(!ch)return;const c=targetComp(ch);if(!c.prog)return;drawComp(c,PV,ch.set.mesh==='sphere'?1:0);cctx.drawImage(glc,0,glc.height-PV,PV,PV,0,0,PV,PV);}
+
+
+/* ---------------- node reference ---------------- */
+const NDOC={
+'Float':{s:'A single number you choose.',d:'The simplest input: one value, typed in or scrubbed. Use it for anything you want to tweak by hand, such as a speed, a size or a threshold. In Unity you can turn it into a material property so artists can change it in the Inspector.',p:{X:'The value.'},tip:'Drag the small X label left and right to scrub the value.'},
+'Vector 2':{s:'Builds a 2-component vector from two numbers.',d:'Packs X and Y into one Vector 2. Useful for UV-like values such as tiling, offsets and centers. Plug other nodes into X or Y to build the vector from moving parts, for example Time into X to scroll sideways.',f:'Out = (X, Y)'},
+'Vector 3':{s:'Builds a 3-component vector, such as a direction or an RGB color.',d:'Packs X, Y and Z into one Vector 3. Common uses are light or sun directions, world positions and plain RGB values.',f:'Out = (X, Y, Z)',tip:'For a direction, follow it with Normalize so its length is 1.'},
+'Vector 4':{s:'Builds a 4-component vector.',d:'Packs four numbers into one vector, often used as RGBA colors or to pass several values together.',f:'Out = (X, Y, Z, W)'},
+'Color':{s:'A color picked from a color picker, with alpha.',d:'Outputs an RGBA color. In a Linear color space project the picked (sRGB) color is converted to linear before use, which is why mixing two colors can look brighter in the middle than you might expect. Alpha is the 4th component.',p:{Out:'RGBA color (Vector 4).'},tip:'Plug it into a Vector 3 input and the alpha is simply dropped.'},
+'Constant':{s:'A mathematical constant: PI, TAU, PHI, E or SQRT2.',d:'Saves typing long numbers. TAU (2π ≈ 6.283) is one full turn in radians, handy with Sine and Rotate.',p:{Out:'The constant value.'}},
+'Time':{s:'Seconds since the start, plus ready-made sine and cosine versions.',d:'The engine of every animation. Time keeps growing; Sine Time and Cosine Time swing between −1 and 1. Multiply Time before using it to change speed. Delta Time is the time since the last frame.',p:{Time:'Seconds since start.',Sine:'sin(Time), −1 to 1.',Cosine:'cos(Time), −1 to 1.',Delta:'Seconds since the last frame (fixed at 1/60 here).',Smooth:'Smoothed Delta Time.'},tip:'Remap Sine Time from (−1, 1) to (0, 1) before using it as a Lerp T.'},
+'UV':{s:'The texture coordinates of the surface: where each pixel is.',d:'UV runs from (0, 0) at one corner to (1, 1) at the opposite corner. Almost every 2D pattern starts here. Shown as a color, U is red and V is green.',p:{Out:'UV0 as a Vector 4 (U, V, 0, 0).'},tip:'Split it to use U or V alone.'},
+'Position':{s:'Where the pixel is in 3D space.',d:'The 3D position of the surface point. Patterns built from Position stay continuous across UV seams and edges, which is why the dice skins use it. On the quad preview it is the UV centered on 0.',p:{Out:'World position (Vector 3).'},tip:'In Unity, switch the Space to Object so the pattern moves with the object.'},
+'Normal Vector':{s:'The direction the surface faces.',d:'A length-1 vector pointing out of the surface: X right, Y up, Z toward the viewer, each from −1 to 1. Use it for lighting (Dot with a light direction), for up-facing masks like snow, or for rim effects.',p:{Out:'World-space normal (Vector 3).'}},
+'View Direction':{s:'The direction from the surface toward the camera.',d:'Used with the normal for view-dependent effects such as Fresnel rims and fake reflections. Here it is normalized; in some Unity versions you need to Normalize it yourself.',p:{Out:'World-space view direction (Vector 3).'}},
+'Screen Position':{s:'Where the pixel is on the screen, 0 to 1.',d:'Unlike UV, this ignores the object: patterns made from it stay fixed on screen when the object moves. Good for scanlines, screen-space dithering and overlays.',p:{Out:'Screen position (x, y, 0, 1).'}},
+'Sample Texture 2D':{s:'Reads a texture at a UV coordinate.',d:'Looks up the color of an image at the given UV. Change the UV going in to tile, scroll, distort or pixelate the texture. RGBA is the full color; R, G, B and A are single channels.',p:{UV:'Where to read the texture. Defaults to the mesh UV.',RGBA:'The full color.',R:'Red channel.',G:'Green channel.',B:'Blue channel.',A:'Alpha channel.'},tip:'Pick a built-in texture or upload your own in the node.'},
+'Absolute':{s:'Makes negative values positive.',d:'abs(x). Turns a −1…1 wave into a 0…1 bounce, and |x − center| measures how far you are from a center line, the basis of rings and outlines.',f:'Out = |In|'},
+'Negate':{s:'Flips the sign.',f:'Out = −In'},
+'One Minus':{s:'1 minus the input: flips a 0–1 mask.',d:'Turns black into white and white into black for masks in the 0–1 range. Very common after Step or Distance.',f:'Out = 1 − In'},
+'Saturate':{s:'Clamps to the 0–1 range.',d:'Anything below 0 becomes 0, anything above 1 becomes 1. Use it to stop masks from going negative or over-bright.',f:'Out = clamp(In, 0, 1)'},
+'Floor':{s:'Rounds down to a whole number.',d:'Floor of a tiled UV gives each tile an integer ID, the key to checkerboards and per-tile randomness. UV × N, Floor, ÷ N snaps UVs to a grid (pixelation).',f:'Out = floor(In)'},
+'Ceiling':{s:'Rounds up to a whole number.',f:'Out = ceil(In)'},
+'Round':{s:'Rounds to the nearest whole number.',f:'Out = round(In)'},
+'Sign':{s:'−1, 0 or 1 depending on the sign.',f:'Out = sign(In)'},
+'Fraction':{s:'Keeps only the part after the decimal point.',d:'frac(3.7) = 0.7. After multiplying a value, Fraction makes it repeat from 0 to 1 over and over: the standard way to tile and repeat patterns.',f:'Out = In − floor(In)'},
+'Truncate':{s:'Drops the decimal part (rounds toward 0).',f:'Out = trunc(In)'},
+'Square Root':{s:'Square root.',f:'Out = √In',tip:'Negative inputs give an invalid result (NaN).'},
+'Reciprocal':{s:'1 divided by the input.',f:'Out = 1 / In'},
+'Exponential':{s:'e raised to the input.',f:'Out = eˣ'},
+'Log':{s:'Natural logarithm.',f:'Out = ln(In)'},
+'Sine':{s:'Sine wave: −1 to 1, repeating every 2π.',d:'Feed it a growing value (UV × N or Time) to get smooth repeating waves. Remap the result to 0–1 before coloring.',f:'Out = sin(In)'},
+'Cosine':{s:'Cosine wave: like Sine, shifted by a quarter turn.',f:'Out = cos(In)'},
+'Tangent':{s:'Tangent.',f:'Out = tan(In)'},
+'Arcsine':{s:'Inverse sine.',f:'Out = asin(In)'},
+'Arccosine':{s:'Inverse cosine.',f:'Out = acos(In)'},
+'Arctangent':{s:'Inverse tangent.',f:'Out = atan(In)'},
+'Arctangent2':{s:'The angle of the vector (B, A).',d:'atan2 gives a full-circle angle in radians from two components. Polar Coordinates uses it internally.',f:'Out = atan2(A, B)'},
+'Add':{s:'Adds A and B.',d:'Combines values: offset UVs, add layers of noise, add emission. With vectors it adds per component.',f:'Out = A + B'},
+'Subtract':{s:'A minus B.',d:'Shifts values down. Subtracting 0.5 centers a 0–1 value on 0; subtracting a radius from a distance gives a ring.',f:'Out = A − B'},
+'Multiply':{s:'Multiplies A and B.',d:'Scales things: UV × N repeats patterns, Time × N changes speed, color × mask paints a mask. Multiplying two masks keeps only where both are white.',f:'Out = A × B'},
+'Divide':{s:'A divided by B.',f:'Out = A / B',tip:'Dividing by 0 gives an invalid result.'},
+'Power':{s:'A raised to the power B.',d:'Shapes falloffs: a 0–1 gradient to a high power becomes a tight hot spot; to a power below 1 it spreads out.',f:'Out = A^B',tip:'A should be 0 or more.'},
+'Minimum':{s:'The smaller of A and B.',d:'For distance fields, Minimum is a union of shapes.',f:'Out = min(A, B)'},
+'Maximum':{s:'The larger of A and B.',d:'For masks, Maximum is a union: white where either is white.',f:'Out = max(A, B)'},
+'Modulo':{s:'Remainder of A divided by B.',d:'Like Fraction but repeating every B instead of every 1. Matches Unity: the result keeps the sign of A.',f:'Out = A − B × trunc(A / B)'},
+'Step':{s:'0 below Edge, 1 at or above it: a hard edge.',d:'The basic yes/no test of shaders. Step on a gradient draws a crisp line; on a distance field it draws a filled shape.',p:{Edge:'The threshold.',In:'The value being tested.'},f:'Out = In ≥ Edge ? 1 : 0'},
+'Smoothstep':{s:'A soft step that eases from 0 to 1 between two edges.',d:'Like Step, but with a smooth transition between Edge1 and Edge2. The gap between the edges controls how blurry the edge is.',p:{E1:'Below this, the result is 0.',E2:'Above this, the result is 1.',In:'The value being tested.'},f:'t = saturate((In − E1)/(E2 − E1)); Out = t²(3 − 2t)'},
+'Lerp':{s:'Blends from A to B by T.',d:'Linear interpolation. T = 0 gives A, T = 1 gives B. The standard way to color a mask: put the mask in T and two colors in A and B.',p:{T:'Blend amount, usually 0 to 1.'},f:'Out = A + (B − A) × T'},
+'Inverse Lerp':{s:'Where T falls between A and B, as 0–1.',d:'The opposite of Lerp: given a value, it tells you how far along from A to B it is.',f:'Out = (T − A) / (B − A)'},
+'Clamp':{s:'Keeps the value between Min and Max.',f:'Out = min(max(In, Min), Max)'},
+'Posterize':{s:'Snaps a value to a few flat levels.',d:'Divides 0–1 into Steps bands. Turns gradients into bands and lighting into toon shading.',f:'Out = floor(In × Steps) / Steps'},
+'Remap':{s:'Converts a value from one range to another.',d:'Maps In from the In Min Max range to the Out Min Max range. The classic use: turn Sine\'s −1…1 into 0…1.',p:{IM:'The range the input comes in.',OM:'The range you want out.'},f:'Out = OutMin + (In − InMin) × (OutMax − OutMin) / (InMax − InMin)'},
+'Length':{s:'The length of a vector.',f:'Out = √(x² + y² + …)'},
+'Distance':{s:'How far apart two points are.',d:'Distance from UV to a center point is a radial gradient (a distance field). Step it for a circle, Fraction it for rings.',f:'Out = length(A − B)'},
+'Dot Product':{s:'How much two vectors point the same way.',d:'For length-1 vectors, 1 means same direction, 0 means perpendicular, −1 means opposite. Dot(Normal, light direction) is basic diffuse lighting.',f:'Out = A.x·B.x + A.y·B.y + …'},
+'Cross Product':{s:'A vector perpendicular to both A and B.',f:'Out = A × B'},
+'Normalize':{s:'Makes a vector length 1, keeping its direction.',d:'Do this to directions before Dot Product so the result stays in −1…1.',f:'Out = In / length(In)'},
+'Fresnel Effect':{s:'Bright where the surface turns away from you: a rim mask.',d:'0 where the surface faces the camera, rising to 1 at the silhouette. Power controls how thin the rim is. Used for rim lights, shields, holograms and glassy edges.',p:{N:'Surface normal (defaults to world normal).',V:'View direction (defaults to world view direction).',P:'Higher = thinner rim.'},f:'Out = (1 − saturate(dot(N, V)))^Power'},
+'Tiling And Offset':{s:'Scales and shifts UVs.',d:'Tiling repeats a texture or pattern (2 = twice across), Offset slides it. Feed Time into Offset to scroll.',p:{Tiling:'How many repeats on each axis.',Offset:'How far to shift.'},f:'Out = UV × Tiling + Offset'},
+'Rotate':{s:'Rotates UVs around a center.',d:'Spinning a shape is done by rotating the UVs going into it. Choose Radians or Degrees in the node.',p:{C:'Pivot point.',R:'Angle.'}},
+'Twirl':{s:'Twists UVs more strongly toward the edges.',d:'Rotates each point by an angle that grows with its distance from the center, creating a swirl.',p:{C:'Swirl center.',S:'How much it twists. Negative twists the other way.',O:'Shift after twisting.'},f:'angle = Strength × distance; rotate by angle'},
+'Polar Coordinates':{s:'Turns UV into (distance, angle) around a center.',d:'Output X is distance from the center × 2, output Y is the angle (−0.5 to 0.5 around the circle). Use it for rays, spirals, radial tiling and kaleidoscopes. There is a seam where the angle wraps.',p:{C:'Center.',R:'Multiplier on the distance.',L:'Multiplier on the angle.'}},
+'Spherize':{s:'Bulges UVs as if seen through a ball.',p:{C:'Center.',S:'Bulge strength.',O:'Shift.'}},
+'Simple Noise':{s:'Blocky value noise.',d:'Random values on a grid, smoothly blended, in three layers. Cheaper looking than Gradient Noise; good for grit, dissolve masks and sparkle.',p:{Scale:'Larger = smaller details.'}},
+'Gradient Noise':{s:'Smooth Perlin-style noise.',d:'Soft hills and valleys from 0 to 1, centered on 0.5. Stack several scales for fractal detail, warp UVs with it, or threshold it into islands.',p:{Scale:'Larger = smaller details.'}},
+'Voronoi':{s:'Cell noise: random points and the cells around them.',d:'Out is the distance to the nearest random point (dark at the points, brighter toward cell edges). Cells is a random value per cell. Angle Offset moves the points; animate it with Time.',p:{AO:'Moves the random points.',CD:'Number of cells across.',Out:'Distance to nearest point.',Cells:'Random 0–1 value per cell.'}},
+'Checkerboard':{s:'An anti-aliased checkerboard of two colors.',p:{CA:'First color.',CB:'Second color.',F:'Number of checks on each axis.'}},
+'Rectangle':{s:'Draws a filled rectangle with smooth edges.',p:{W:'Width, 0 to 1 of the UV space.',H:'Height.'}},
+'Ellipse':{s:'Draws a filled ellipse or circle with smooth edges.',p:{W:'Width.',H:'Height.'}},
+'Polygon':{s:'Draws a regular polygon: triangle, hexagon and so on.',p:{N:'Number of sides.',W:'Width.',H:'Height.'}},
+'Split':{s:'Breaks a vector into single channels.',d:'R, G, B and A are the X, Y, Z and W components. Use it to take U or V from a UV, or Y from a normal.',p:{R:'1st component.',G:'2nd component.',B:'3rd component.',A:'4th component.'}},
+'Combine':{s:'Builds a vector from single channels.',d:'The opposite of Split. Outputs the same data as RGBA, RGB and RG.',f:'RGBA = (R, G, B, A)'},
+'Swizzle':{s:'Reorders or repeats channels with a mask like "yx" or "xxx".',d:'Type a mask of x, y, z, w (or r, g, b, a). The output size equals the mask length.',f:'Out = In.mask'},
+'Saturation':{s:'Makes colors more vivid or more gray.',p:{S:'0 = grayscale, 1 = unchanged, above 1 = more vivid.'}},
+'Contrast':{s:'Pushes colors away from or toward middle gray.',p:{C:'1 = unchanged, above 1 = more contrast.'}},
+'Hue':{s:'Rotates a color around the color wheel.',d:'Offset is in degrees: 120 turns red into green. Feed it Time × speed for a rainbow cycle.',p:{O:'Degrees to rotate.'}},
+'Blend':{s:'Blends Blend onto Base with a Photoshop-style mode.',d:'Choose Multiply, Screen, Overlay, Add, Subtract, Lighten, Darken or Difference. Opacity fades the effect in.',p:{Base:'The bottom layer.',Bl:'The layer on top.',Op:'Strength of the blend, 0 to 1.'}},
+'Comparison':{s:'Compares A and B: 1 if true, 0 if false.',d:'Pick the test (Equal, Less, Greater…) in the node. Feed the result into a Branch.'},
+'Branch':{s:'Picks True or False based on Predicate.',d:'If Predicate is above 0.5 (true), outputs True, otherwise False. Lerp with a 0/1 mask does the same and is usually cheaper on GPUs.',f:'Out = Predicate ? True : False'},
+'Preview':{s:'Passes the value through and shows a preview.',d:'Does nothing to the data. Use it to see an intermediate result or tidy up long wires.'},
+'Sticky Note':{s:'A note for explaining your graph. It does nothing to the shader.',d:'Tap Edit on the note to write in it.'},
+'Master':{s:'The Fragment output: what the surface finally looks like.',d:'Base Color is lit by the light (in Lit mode). Emission is added on top and glows in the dark. Alpha controls transparency when Surface is Transparent, and clipping when Alpha Clipping is on: pixels with Alpha below the Alpha Clip Threshold are discarded.',p:{base:'Surface color.',emi:'Self-lit glow, added on top.',alpha:'Opacity (Transparent surface or Alpha Clipping).',clip:'Alpha below this is cut away when Alpha Clipping is on.'}}
+};
+const DIMN={1:'Float',2:'Vector 2',3:'Vector 3',4:'Vector 4',dyn:'Dynamic'};
+const nrefEl=$('#nrefm');let nrefUses=null,nrefCur=null;
+function nrefUsage(){if(nrefUses)return nrefUses;nrefUses={};for(const ex of LIB){try{const st=makeGraph(ex.g,ex.set);for(const t of new Set(st.nodes.map(n=>n.type)))(nrefUses[t]=nrefUses[t]||[]).push(ex);}catch(_){}}return nrefUses;}
+function nodeSnippet(d){if(!d.code)return '';try{const i={},o={};d.inputs.forEach(p=>i[p.id]=p.name.replace(/\s+/g,''));d.outputs.forEach(p=>o[p.id]=p.name.replace(/\s+/g,''));
+  const nd={id:0,props:JSON.parse(JSON.stringify(d.props||{})),values:{}};const ctx={linear:false,helpers:new Set(),samplers:[],color:c=>lit(c,4),sampler:()=>'_MainTex'};
+  return toHLSL(d.code(i,o,2,nd,ctx)).replace(/;\s*/g,';\n').replace(/\n\s*\n/g,'\n').trim();}catch(_){return '';}}
+function openNref(type){nrefEl.hidden=false;if(type&&D[type])showNodeDoc(type);else showNodeList();}
+function showNodeList(){nrefCur=null;$('#nrback').hidden=true;$('#nrq').hidden=false;const q=$('#nrq').value.toLowerCase().replace(/\s+/g,'');let h='';
+  for(const cat of [...CATS,'Master']){const list=Object.values(D).filter(d=>d.cat===cat&&(!q||(d.title+(NDOC[d.type]?.s||'')).toLowerCase().replace(/\s+/g,'').includes(q)));if(!list.length)continue;
+    h+=`<h3>${cat==='Master'?'Output':cat}</h3><div class="lg">`+list.map(d=>`<button class="lc" data-t="${esc(d.type)}"><b>${esc(d.title)}</b><span class="ls">${esc(NDOC[d.type]?.s||'')}</span></button>`).join('')+'</div>';}
+  $('#nrbody').innerHTML=h||'<p class="ls">No matching nodes.</p>';$('#nrbody').scrollTop=0;}
+function portRow(p,dims){const dd=NDOC[nrefCur]||{};let def='';if(p.def!==undefined){def=typeof p.def==='string'?BIND[p.def][2]+' (bound)':p.opt&&p.opt.color?toHex(p.def):(p.dims===1||p.dims==='dyn'?String(p.def[0]):`(${p.def.slice(0,p.dims).join(', ')})`);}
+  return `<tr><td><b>${esc(p.name)}</b></td><td class="nw">${typeof dims==='function'?'Varies':DIMN[dims]}</td><td class="nw">${esc(def)}</td><td>${esc((dd.p||{})[p.id]||'')}</td></tr>`;}
+function showNodeDoc(type){const d=D[type],dd=NDOC[type]||{};nrefCur=type;$('#nrback').hidden=false;$('#nrq').hidden=true;
+  const uses=nrefUsage()[type]||[];const code=nodeSnippet(d);const hasDyn=[...d.inputs,...d.outputs].some(p=>p.dims==='dyn');
+  let h=`<div class="nrh"><div><span class="ncat">${esc(d.cat==='Master'?'Output':d.cat)}</span><h2>${esc(d.title)}</h2></div>${d.noMenu?'':`<button class="pri" id="nradd">Add to graph</button>`}</div>
+   <p class="nrs">${esc(dd.s||'')}</p>${dd.d?`<p>${esc(dd.d)}</p>`:''}${dd.f?`<div class="nrf"><span>Math</span><code>${esc(dd.f)}</code></div>`:''}`;
+  if(d.inputs.length)h+=`<h4>Inputs</h4><div class="scroll"><table class="nrt"><tr><th>Port</th><th>Type</th><th>Default</th><th></th></tr>${d.inputs.map(p=>portRow(p,p.dims)).join('')}</table></div>`;
+  if(d.outputs.length)h+=`<h4>Outputs</h4><div class="scroll"><table class="nrt"><tr><th>Port</th><th>Type</th><th></th><th></th></tr>${d.outputs.map(p=>portRow(p,p.dims)).join('')}</table></div>`;
+  if(hasDyn)h+=`<p class="ls">Dynamic ports take the size of what is plugged in. When sizes differ, they shrink to the smallest vector connected (a single Float spreads to all components), as in Unity.</p>`;
+  if(d.ui&&typeof d.ui==='object')h+=`<h4>Settings</h4><p>${Object.entries(d.ui).map(([k,v])=>`<b>${PLAB[k]||k}:</b> ${v.map(esc).join(', ')}`).join('<br>')}</p>`;
+  if(dd.tip)h+=`<div class="nrtip"><b>Tip.</b> ${esc(dd.tip)}</div>`;
+  if(code)h+=`<h4>Generated code <span class="ls">(Unity HLSL, inputs shown by name)</span></h4><pre class="nrc">${esc(code)}</pre>`;
+  if(uses.length)h+=`<h4>See it in lessons</h4><div class="nru">${uses.map(ex=>`<button data-les="${ex.id}">${esc(ex.title)}</button>`).join('')}</div>`;
+  $('#nrbody').innerHTML=h;$('#nrbody').scrollTop=0;const ab=$('#nradd');if(ab)ab.onclick=()=>{nrefEl.hidden=true;const g=graphEl.getBoundingClientRect();srch={pos:toWorld(g.left+g.width*0.45,g.top+g.height*0.4),pending:null};pick(type);};}
+$('#nrbody').addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t){showNodeDoc(t.dataset.t);return;}const l=e.target.closest('[data-les]');if(l){nrefEl.hidden=true;loadLesson(l.dataset.les);}});
+$('#nrq').addEventListener('input',showNodeList);$('#nrback').onclick=showNodeList;$('#nrclose').onclick=()=>nrefEl.hidden=true;$('#b_nodes').onclick=()=>openNref();
+world.addEventListener('click',e=>{const b=e.target.closest('button[data-act="info"]');if(!b)return;openNref(NM.get(+b.closest('.node').dataset.id).type);});
 
 
 /* ---------------- frame loop ---------------- */
