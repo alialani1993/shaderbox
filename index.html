@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Shader Graph Sim</title>
+<meta name="claude:search" content="A browser node editor that imitates Unity Shader Graph, with a library of about 50 annotated example graphs, lessons and a daily recreate-the-shader challenge for every day of the year. Add nodes such as noise, voronoi, UV and math, wire them together and watch live previews on each node and on a sphere, quad or rounded die. Includes dice skins such as liquid resin, molten core, holographic foil and nebula. Dark editor look like the Unity graph window. Exports the generated GLSL and an HLSL Custom Function.">
+<style>
+/* VOICE: a tool, Unity editor dark chrome. IDEA: the Shader Graph window. PICTURE: the graph itself + live previews.
+   COLOUR: Unity greys, port colours by vector size. TYPE: system UI. LAYOUT: toolbar, full-bleed graph, floating preview. */
+:root{--bg:#1e1e1e;--grid:#272727;--panel:#2d2d2d;--panel2:#3a3a3a;--text:#d4d4d4;--dim:#8c8c8c;--sel:#44c0ff;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:12px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,select{background:var(--panel2);color:var(--text);border:1px solid #161616;border-radius:4px;padding:7px 10px;font:inherit;cursor:pointer;min-height:32px}
+button:hover{background:#474747}button:disabled{opacity:.4;cursor:default}
+button.pri{background:#2f6fd6;color:#fff;border-color:#1d4b96}
+.sp{flex:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#bar{position:fixed;top:0;left:0;right:0;height:46px;display:flex;align-items:center;gap:6px;padding:0 8px;background:#252525;border-bottom:1px solid #111;z-index:20;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+#bar .title{font-weight:600;color:#eee;margin-right:4px}
+#graph{position:fixed;top:46px;left:0;right:0;bottom:0;overflow:hidden;touch-action:none;background-color:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px)}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+#wires path{fill:none;stroke-width:2.5}
+#wires path.hit{stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}
+#wires path.sel{stroke-width:4.5;filter:drop-shadow(0 0 3px #fff)}
+.node{position:absolute;left:0;top:0;min-width:150px;background:var(--panel);border:1px solid #111;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.node.sel{outline:2px solid var(--sel)}.node.err{outline:2px solid #e44}
+.nh{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px 6px 9px;background:#3b3b3b;border-radius:6px 6px 0 0;font-weight:600;cursor:grab;white-space:nowrap}
+.master .nh{background:#2b4a6b}
+.nh button{padding:0 8px;min-height:20px;font-size:11px;background:transparent;border:none;color:var(--dim)}
+.nb{display:flex;justify-content:space-between;gap:12px;padding:5px 0}
+.col{display:flex;flex-direction:column;gap:3px}
+.row{display:flex;align-items:center;gap:5px;min-height:22px;white-space:nowrap}
+.outs .row{justify-content:flex-end}
+.port{width:14px;height:14px;border-radius:50%;border:2px solid var(--c);background:#222;flex:none;margin:0 -7px;position:relative;cursor:crosshair;touch-action:none}
+.port.on{background:var(--c)}
+.port::after{content:'';position:absolute;inset:-10px}
+.port.pending{box-shadow:0 0 0 4px #fff}
+.lbl small{color:var(--dim);margin-left:1px}
+.inl{display:flex;gap:2px;align-items:center;margin-left:4px;padding-right:8px}
+.sc{color:var(--dim);cursor:ew-resize;padding:2px 2px;touch-action:none}
+.node input[type=number]{width:44px;background:#1d1d1d;border:1px solid #111;color:#ddd;border-radius:3px;padding:2px 3px;font:11px ui-monospace,Menlo,monospace;-moz-appearance:textfield}
+input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.node input[type=color]{width:40px;height:20px;padding:0;border:1px solid #111;background:none;border-radius:3px}
+.bind{color:var(--dim);font-size:11px;background:#1d1d1d;padding:1px 6px;border-radius:3px;margin-left:4px;margin-right:8px}
+.props{padding:5px 10px 7px;display:flex;flex-direction:column;gap:4px;border-top:1px solid #252525}
+.prop{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.prop select,.prop input[type=text]{min-height:0;padding:2px 4px;font-size:11px;background:#1d1d1d;border:1px solid #111;color:#ddd;border-radius:3px;max-width:130px}
+canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-ratio:1;border:1px solid #111;border-radius:4px;background:#111}
+</style></head><body>
+
+<div id="bar">
+  <span class="title">Shader Graph Sim</span>
+  <button class="pri" id="b_lib">📚 Library</button>
+  <button id="b_daily" style="position:relative">🎯 Daily<i id="ddot"></i></button>
+  <button id="b_add">+ Node</button>
+  <button id="b_undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+  <button id="b_redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+  <button id="b_del" title="Delete selection (Del)">Delete</button>
+  <button id="b_dup" title="Duplicate (Ctrl+D)">Duplicate</button>
+  <button id="b_fit" title="Frame all (F)">Fit</button>
+  <button id="b_code">Code</button>
+  <select id="b_file" aria-label="File"><option value="">File…</option><option value="copy">Copy graph JSON</option><option value="paste">Paste graph JSON…</option><option value="ld">Load .json file…</option><option value="new">New empty graph</option></select>
+</div>
+
+<div id="graph"><div id="world"><svg id="wires"></svg></div></div>
+
+<style>
+#pvp{position:fixed;right:10px;bottom:10px;width:min(44vw,270px);background:var(--panel);border:1px solid #111;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.55);z-index:15;overflow:hidden}
+#pvp.big{width:min(70vw,460px)}
+#pvp .ph{display:flex;align-items:center;gap:4px;padding:5px 6px;background:#363636}
+#pvp .ph b{flex:1;font-size:11px;white-space:nowrap;overflow:hidden}
+#pvp .ph button,#pvp .ph select{padding:2px 7px;font-size:11px;min-height:26px}
+#pvp.min .pbody{display:none}
+#pv{display:block;width:100%;aspect-ratio:1;touch-action:none;cursor:grab;background:#222}
+#err{color:#ff8a8a;font:10px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:110px;overflow:auto;padding:4px 6px}
+#err:empty{display:none}
+#gs{padding:4px 8px 8px;font-size:11px}
+#gs summary{cursor:pointer;color:var(--dim);padding:3px 0}
+#gs label{display:flex;justify-content:space-between;align-items:center;margin-top:5px;gap:6px}
+#gs select{padding:2px 4px;font-size:11px;min-height:24px}
+</style>
+<div id="pvp">
+  <div class="ph"><b>Main Preview</b>
+    <select id="mesh" aria-label="Preview mesh"><option value="sphere">Sphere</option><option value="quad">Quad</option><option value="die">Die (cube)</option></select>
+    <button id="pvplay" title="Pause time">❚❚</button><button id="pvbig" title="Resize">⤢</button><button id="pvmin" title="Collapse">–</button></div>
+  <div class="pbody">
+    <canvas id="pv" title="Drag to rotate the sphere"></canvas>
+    <div id="err"></div>
+    <details id="gs"><summary>Graph Settings</summary>
+      <label>Material <select id="s_lit"><option value="unlit">Unlit</option><option value="lit">Lit</option></select></label>
+      <label>Surface <select id="s_surf"><option value="opaque">Opaque</option><option value="transparent">Transparent</option></select></label>
+      <label>Alpha Clipping <input type="checkbox" id="s_clip"></label>
+      <label>Color Space <select id="s_cs"><option value="linear">Linear</option><option value="gamma">Gamma</option></select></label>
+    </details>
+  </div>
+</div>
+
+<style>
+#search{position:fixed;width:270px;max-height:390px;display:flex;flex-direction:column;background:#2a2a2a;border:1px solid #111;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.6);z-index:30}
+#search[hidden]{display:none}
+#search.sheet{left:0!important;right:0;bottom:0;top:auto!important;width:auto;height:62vh;max-height:62vh;border-radius:12px 12px 0 0}
+#sq{margin:8px;padding:9px;background:#1c1c1c;border:1px solid #111;border-radius:5px;color:#eee;font-size:16px;outline:none}
+#sl{overflow:auto;padding:0 4px 10px}
+#sl .cat{color:var(--dim);font-size:11px;padding:9px 8px 3px}
+#sl .it{padding:8px 12px;border-radius:4px;cursor:pointer;font-size:13px}
+#sl .it:hover,#sl .it.act{background:#2f6fd6;color:#fff}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:flex;align-items:center;justify-content:center;padding:14px}
+.modal[hidden]{display:none}
+.box{background:#232323;border:1px solid #111;border-radius:8px;width:min(920px,100%);height:min(82vh,100%);display:flex;flex-direction:column}
+.ch{display:flex;gap:6px;padding:8px;border-bottom:1px solid #111;flex-wrap:wrap;align-items:center}
+.ch button.on{background:#2f6fd6;color:#fff}
+#ctext{flex:1;margin:0;overflow:auto;padding:12px;font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#cfd8dc;white-space:pre;-webkit-user-select:text;user-select:text}
+#ptext{flex:1;margin:8px;background:#1a1a1a;color:#ddd;border:1px solid #111;border-radius:5px;font:12px ui-monospace,monospace;padding:8px;-webkit-user-select:text;user-select:text}
+#toast{position:fixed;left:50%;top:58px;transform:translateX(-50%);background:#111e;color:#eee;padding:8px 14px;border-radius:18px;z-index:50;font-size:12px;pointer-events:none;opacity:0;transition:opacity .3s;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+</style>
+<div id="search" hidden><input id="sq" placeholder="Create Node — search…" autocomplete="off"><div id="sl"></div></div>
+<div id="codem" class="modal" hidden><div class="box"><div class="ch">
+  <button data-l="glsl" class="on">GLSL (this preview)</button><button data-l="hlsl">HLSL (Unity Custom Function)</button>
+  <span class="sp"></span><button id="ccopy">Copy</button><button id="cclose">Close</button></div><pre id="ctext"></pre></div></div>
+<div id="pastem" class="modal" hidden><div class="box"><div class="ch"><b>Paste graph JSON</b><span class="sp"></span><button id="pok" class="pri">Load</button><button id="pclose">Cancel</button></div><textarea id="ptext" spellcheck="false"></textarea></div></div>
+<style>
+.node.note{background:#4a4428;border-color:#262211;max-width:250px;min-width:150px}
+.note .nh{background:#5d5531;color:#f6edc0;cursor:grab}
+.note .nt{padding:8px 10px 10px;white-space:pre-wrap;color:#f3ebc6;font-size:12px;line-height:1.4;width:max-content;max-width:248px}
+.note textarea{display:block;width:240px;border:0;background:#3d3820;color:#f3ebc6;font:12px/1.4 system-ui,sans-serif;padding:8px 10px;resize:vertical;outline:none;-webkit-user-select:text;user-select:text;border-radius:0 0 6px 6px}
+#lesson{position:fixed;left:10px;top:56px;width:min(340px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto;background:#262a32f2;border:1px solid #111;border-radius:8px;z-index:16;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#lesson[hidden]{display:none}
+#lesson .lh{display:flex;align-items:center;gap:4px;padding:5px 6px 5px 10px;background:#30363f;position:sticky;top:0}
+#lesson .lh span{color:#9aa1ab;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lmint{display:none;font-weight:600;font-size:12px;color:#eee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+#lesson.min #lmint{display:block}#lesson.min #lcat{display:none}
+#lesson .lh button{padding:2px 10px;min-height:30px}
+#lesson .lb{padding:10px 13px 13px}
+#lesson.min .lb{display:none}
+#lesson h2{margin:0 0 6px;font-size:18px;line-height:1.2;color:#fff;font-weight:600}
+#ldesc{font-size:13.5px;line-height:1.55;margin:8px 0 10px;color:#d9dce1;-webkit-user-select:text;user-select:text}
+.ltry{background:#1c1f25;border-radius:6px;padding:9px 11px;font-size:13px;line-height:1.45;color:#d0d4da}
+.ltry ul{margin:5px 0 0;padding-left:18px}.ltry li{margin:4px 0}
+.lbtns{display:flex;gap:6px;margin-top:11px}
+.lv{font-size:10.5px;padding:2px 7px;border-radius:9px;white-space:nowrap}.l1{background:#1f4d33;color:#a6e6bc}.l2{background:#4d431f;color:#ecd893}.l3{background:#4d1f2a;color:#f3a9b8}
+@media (max-width:640px){#lesson{top:52px;left:6px;width:calc(100vw - 12px);max-height:42vh}#ldesc{font-size:13px}}
+#liblist{overflow:auto;padding:2px 14px 18px;flex:1}
+#liblist h3{font-size:13px;color:#9aa1ab;margin:16px 0 8px;font-weight:600}
+.lg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px}
+.lc{display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:left;padding:10px 12px;background:#2c2f36;border:1px solid #16181c;border-radius:6px;min-height:0}
+.lc:hover{background:#363b45}.lc.cur{outline:2px solid var(--sel)}
+.lt{display:flex;justify-content:space-between;align-items:center;gap:8px}.lt b{font-size:13.5px;color:#fff;font-weight:600}
+.ls{color:#a9aeb7;font-size:12px;line-height:1.4}
+</style>
+<div id="lesson" hidden><div class="lh"><span id="lcat"></span><b id="lmint"></b><span class="sp"></span><button id="lprev" title="Previous lesson">‹</button><button id="lnext" title="Next lesson">›</button><button id="lmin" title="Collapse">–</button></div>
+  <div class="lb"><h2 id="ltitle"></h2><span id="llvl" class="lv"></span><p id="ldesc"></p><div class="ltry"><b>Try this</b><ul id="ltries"></ul></div>
+  <div class="lbtns"><button id="llib" class="pri">All lessons</button><button id="lreset">Reset graph</button></div></div></div>
+<div id="libm" class="modal" hidden><div class="box"><div class="ch"><b style="font-size:14px">Shader library</b><span style="color:#9aa1ab">Pick a graph to load it with notes and a lesson</span><span class="sp"></span><button id="libempty">Empty graph</button><button id="libclose">Close</button></div><div id="liblist"></div></div></div>
+<style>
+#ddot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:#ff5a5a}#ddot[hidden]{display:none}
+#chal{position:fixed;left:10px;top:56px;width:min(350px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto;background:#2a2633f2;border:1px solid #111;border-radius:8px;z-index:16;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#chal[hidden]{display:none}
+#chal .lh{display:flex;align-items:center;gap:4px;padding:5px 6px 5px 10px;background:#3a3247;position:sticky;top:0;z-index:1}
+#cdate{color:#b9aecb;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cmint{display:none;font-weight:600;font-size:12px;color:#eee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+#chal.min #cmint{display:block}#chal.min #cdate{display:none}#chal.min .lb{display:none}
+#chal .lh button{padding:2px 10px;min-height:30px}
+#chal .lb{padding:10px 13px 13px}
+.crow{display:flex;gap:12px;align-items:flex-start}
+.ctg{flex:none;text-align:center}.ctg canvas{display:block;width:118px;height:118px;border-radius:6px;border:1px solid #111;background:#111}.ctg small{color:#b9aecb;font-size:11px}
+#chal h2{margin:0 0 6px;font-size:18px;line-height:1.2;color:#fff;font-weight:600}
+#cstreak{margin-top:8px;font-size:12px;display:flex;flex-direction:column;gap:3px}
+.ok{color:#8fe3a8;font-weight:600}.rv{color:#e8c77d}.fire{color:#ffb36b;font-weight:600}.dimt{color:#9a93a6}
+#cprompt{font-size:13.5px;line-height:1.55;margin:10px 0;color:#e2dde9;-webkit-user-select:text;user-select:text}
+#chints{margin:0 0 6px;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+#chints li{background:#1f1c26;border-radius:6px;padding:7px 9px;font-size:12.5px;line-height:1.45;color:#d6d0df}
+#chal .lbtns{flex-wrap:wrap}
+#cres{margin-top:10px;font-size:13px;line-height:1.45;padding:0 2px}#cres:empty{display:none}
+#cres.good{color:#8fe3a8;font-weight:600}#cres.close{color:#ecd893}#cres.bad{color:#f0a0a0}
+@media (max-width:640px){#chal{top:52px;left:6px;width:calc(100vw - 12px);max-height:46vh}.ctg canvas{width:96px;height:96px}}
+#pastlist{overflow:auto;padding:4px 14px 18px;flex:1}#pastlist h3{font-size:13px;color:#9aa1ab;margin:16px 0 8px;font-weight:600}.pstat{margin:12px 0 0;color:#d6d0df;font-size:13px}
+</style>
+<div id="chal" hidden><div class="lh"><span id="cdate"></span><b id="cmint"></b><span class="sp"></span><button id="cpast">Past days</button><button id="cmin" title="Collapse">–</button></div>
+  <div class="lb"><div class="crow"><div class="ctg"><canvas id="ctgt" width="160" height="160"></canvas><small>Target</small></div>
+    <div><h2 id="ctitle"></h2><span id="clvl" class="lv"></span><div id="cstreak"></div></div></div>
+    <p id="cprompt"></p><ul id="chints"></ul>
+    <div class="lbtns"><button id="ccheck" class="pri">Check my graph</button><button id="chint">Hint</button><button id="csol">Show solution</button></div>
+    <div id="cres"></div></div></div>
+<div id="dailym" class="modal" hidden><div class="box"><div class="ch"><b style="font-size:14px">Past daily challenges</b><span style="color:#9aa1ab">One challenge per calendar day. Replays are practice and don't change your streak.</span><span class="sp"></span><button id="pastclose">Close</button></div><div id="pastlist"></div></div></div>
+<div id="toast"></div>
+<input type="file" id="jsonFile" accept=".json,application/json" hidden>
+<input type="file" id="texFile" accept="image/*" hidden>
+
+<script>
+{
+'use strict';
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const PCOL={1:'#84E4E7',2:'#9AEF92',3:'#F6FF9A',4:'#FBCBF4'};
+const T=d=>d===1?'float':'vec'+d;
+const num=x=>{x=+x;if(!isFinite(x))x=0;let s=String(x);if(!/[.eE]/.test(s))s+='.0';return s;};
+const lit=(v,d)=>d===1?num(v[0]??0):`${T(d)}(${[0,1,2,3].slice(0,d).map(k=>num(v[k]??0)).join(', ')})`;
+const conv=(e,f,t)=>f===t?e:f===1?`SPLAT${t}(${e})`:t===1?`(${e}).x`:t<f?`(${e}).${'xyzw'.slice(0,t)}`:`${T(t)}(${e}${', 0.0'.repeat(t-f)})`;
+const sp=(n,x)=>n===1?x:`SPLAT${n}(${x})`;
+const s2l=c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);
+const V4=x=>[x,x,x,x];
+const toHex=v=>'#'+[0,1,2].map(k=>Math.round(clamp(v[k]??0,0,1)*255).toString(16).padStart(2,'0')).join('');
+const hexTo=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const BIND={UV0:['UV0',2,'UV0'],POS:['POS',3,'World'],NRM:['NRM',3,'World'],VIEW:['VIEW',3,'World'],SCREEN:['SCREEN',4,'Default']};
+
+/* ---------------- node library ---------------- */
+const D={};
+const CATS=['Input','Math','Vector','UV','Procedural','Channel','Artistic','Utility'];
+function def(type,cat,ins,outs,code,x={}){D[type]=Object.assign({type,cat,title:type,inputs:ins.map(a=>({id:a[0],name:a[1],dims:a[2],def:a[3],opt:a[4]||{}})),outputs:outs.map(a=>({id:a[0],name:a[1],dims:a[2]})),code},x);}
+const UVIN=['UV','UV',2,'UV0'];
+const tpl=(t,i)=>t.replace(/\$(\w+)/g,(_,k)=>i[k]);
+
+def('Float','Input',[['X','X',1,V4(0)]],[['Out','Out',1]],(i,o)=>`${o.Out} = ${i.X};`,{noPreview:true});
+def('Vector 2','Input',[['X','X',1,V4(0)],['Y','Y',1,V4(0)]],[['Out','Out',2]],(i,o)=>`${o.Out} = vec2(${i.X}, ${i.Y});`,{noPreview:true});
+def('Vector 3','Input',[['X','X',1,V4(0)],['Y','Y',1,V4(0)],['Z','Z',1,V4(0)]],[['Out','Out',3]],(i,o)=>`${o.Out} = vec3(${i.X}, ${i.Y}, ${i.Z});`,{noPreview:true});
+def('Vector 4','Input',[['X','X',1,V4(0)],['Y','Y',1,V4(0)],['Z','Z',1,V4(0)],['W','W',1,V4(0)]],[['Out','Out',4]],(i,o)=>`${o.Out} = vec4(${i.X}, ${i.Y}, ${i.Z}, ${i.W});`,{noPreview:true});
+def('Color','Input',[],[['Out','Out',4]],(i,o,n,nd,ctx)=>`${o.Out} = ${ctx.color(nd.props.color)};`,{props:{color:[1,1,1,1]},ui:'color',noPreview:true});
+const CONSTS={PI:3.1415926,TAU:6.2831853,PHI:1.618034,E:2.7182818,SQRT2:1.4142136};
+def('Constant','Input',[],[['Out','Out',1]],(i,o,n,nd)=>`${o.Out} = ${num(CONSTS[nd.props.c]??0)};`,{props:{c:'PI'},ui:{c:Object.keys(CONSTS)},noPreview:true});
+def('Time','Input',[],[['Time','Time',1],['Sine','Sine Time',1],['Cosine','Cosine Time',1],['Delta','Delta Time',1],['Smooth','Smooth Delta',1]],(i,o)=>`${o.Time} = TIME; ${o.Sine} = sin(TIME); ${o.Cosine} = cos(TIME); ${o.Delta} = 0.0166667; ${o.Smooth} = 0.0166667;`,{usesTime:true,noPreview:true});
+def('UV','Input',[],[['Out','Out',4]],(i,o)=>`${o.Out} = vec4(UV0, 0.0, 0.0);`);
+def('Position','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = POS;`);
+def('Normal Vector','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = NRM;`);
+def('View Direction','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = VIEW;`);
+def('Screen Position','Input',[],[['Out','Out',4]],(i,o)=>`${o.Out} = SCREEN;`);
+def('Sample Texture 2D','Input',[UVIN],[['RGBA','RGBA',4],['R','R',1],['G','G',1],['B','B',1],['A','A',1]],(i,o,n,nd,ctx)=>{const u=ctx.sampler(nd);return `vec4 t = TEXS(${u}, ${i.UV}); ${o.RGBA} = t; ${o.R} = t.r; ${o.G} = t.g; ${o.B} = t.b; ${o.A} = t.a;`;},{props:{tex:'checker'},ui:'tex'});
+
+[['Absolute','abs($In)'],['Negate','-($In)'],['One Minus','1.0 - ($In)'],['Saturate','saturate($In)'],['Floor','floor($In)'],['Ceiling','ceil($In)'],['Round','round($In)'],['Sign','sign($In)'],['Fraction','frac($In)'],['Truncate','trunc($In)'],['Square Root','sqrt($In)',1],['Reciprocal','1.0 / ($In)',1],['Exponential','exp($In)'],['Log','log($In)',1],['Sine','sin($In)'],['Cosine','cos($In)'],['Tangent','tan($In)'],['Arcsine','asin($In)'],['Arccosine','acos($In)'],['Arctangent','atan($In)']]
+.forEach(([n,t,dv=0])=>def(n,'Math',[['In','In','dyn',V4(dv)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = ${tpl(t,i)};`));
+[['Add','($A) + ($B)',0,1],['Subtract','($A) - ($B)',1,1],['Multiply','($A) * ($B)',0,2],['Divide','($A) / ($B)',0,2],['Power','pow($A, $B)',0,2],['Minimum','min($A, $B)',0,1],['Maximum','max($A, $B)',0,1],['Modulo','fmod($A, $B)',0,1],['Arctangent2','atan2($A, $B)',0,1]]
+.forEach(([n,t,a,b])=>def(n,'Math',[['A','A','dyn',V4(a)],['B','B','dyn',V4(b)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = ${tpl(t,i)};`));
+const dyn=(n,ins,t)=>def(n,'Math',ins.map(([id,l,dv])=>[id,l,'dyn',V4(dv)]),[['Out','Out','dyn']],(i,o)=>`${o.Out} = ${tpl(t,i)};`);
+dyn('Step',[['Edge','Edge',1],['In','In',0]],'step($Edge, $In)');
+dyn('Smoothstep',[['E1','Edge1',0],['E2','Edge2',1],['In','In',0]],'smoothstep($E1, $E2, $In)');
+dyn('Lerp',[['A','A',0],['B','B',1],['T','T',0]],'lerp($A, $B, $T)');
+dyn('Inverse Lerp',[['A','A',0],['B','B',1],['T','T',0]],'($T - $A) / ($B - $A)');
+dyn('Clamp',[['In','In',0],['Min','Min',0],['Max','Max',1]],'clamp($In, $Min, $Max)');
+dyn('Posterize',[['In','In',0],['Steps','Steps',4]],'floor($In / (1.0 / $Steps)) * (1.0 / $Steps)');
+def('Remap','Math',[['In','In','dyn',V4(0)],['IM','In Min Max',2,[-1,1,0,0]],['OM','Out Min Max',2,[0,1,0,0]]],[['Out','Out','dyn']],(i,o)=>`vec2 a = ${i.IM}; vec2 b = ${i.OM}; ${o.Out} = b.x + (${i.In} - a.x) * (b.y - b.x) / (a.y - a.x);`);
+
+def('Length','Vector',[['In','In','dyn',V4(0)]],[['Out','Out',1]],(i,o)=>`${o.Out} = length(${i.In});`);
+def('Distance','Vector',[['A','A','dyn',V4(0)],['B','B','dyn',V4(1)]],[['Out','Out',1]],(i,o)=>`${o.Out} = distance(${i.A}, ${i.B});`);
+def('Dot Product','Vector',[['A','A','dyn',V4(0)],['B','B','dyn',[0,1,0,0]]],[['Out','Out',1]],(i,o)=>`${o.Out} = dot(${i.A}, ${i.B});`);
+def('Cross Product','Vector',[['A','A',3,V4(0)],['B','B',3,[0,1,0,0]]],[['Out','Out',3]],(i,o)=>`${o.Out} = cross(${i.A}, ${i.B});`);
+def('Normalize','Vector',[['In','In','dyn',V4(0)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = normalize(${i.In});`);
+def('Fresnel Effect','Vector',[['N','Normal',3,'NRM'],['V','View Dir',3,'VIEW'],['P','Power',1,V4(1)]],[['Out','Out',1]],(i,o)=>`${o.Out} = pow(1.0 - saturate(dot(normalize(${i.N}), normalize(${i.V}))), ${i.P});`);
+
+def('Tiling And Offset','UV',[UVIN,['Tiling','Tiling',2,V4(1)],['Offset','Offset',2,V4(0)]],[['Out','Out',2]],(i,o)=>`${o.Out} = ${i.UV} * ${i.Tiling} + ${i.Offset};`);
+def('Rotate','UV',[UVIN,['C','Center',2,V4(.5)],['R','Rotation',1,V4(0)]],[['Out','Out',2]],(i,o,n,nd)=>{const r=nd.props.unit==='Degrees'?`(${i.R}) * 0.0174533`:i.R;return `vec2 c = ${i.C}; vec2 uv = ${i.UV} - c; float s = sin(${r}); float k = cos(${r}); ${o.Out} = vec2(uv.x * k + uv.y * s, -uv.x * s + uv.y * k) + c;`;},{props:{unit:'Radians'},ui:{unit:['Radians','Degrees']}});
+def('Twirl','UV',[UVIN,['C','Center',2,V4(.5)],['S','Strength',1,V4(10)],['O','Offset',2,V4(0)]],[['Out','Out',2]],(i,o)=>`vec2 c = ${i.C}; vec2 d = ${i.UV} - c; float a = ${i.S} * length(d); ${o.Out} = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y) + c + ${i.O};`);
+def('Polar Coordinates','UV',[UVIN,['C','Center',2,V4(.5)],['R','Radial Scale',1,V4(1)],['L','Length Scale',1,V4(1)]],[['Out','Out',2]],(i,o)=>`vec2 d = ${i.UV} - ${i.C}; ${o.Out} = vec2(length(d) * 2.0 * ${i.R}, atan2(d.x, d.y) * 1.0 / 6.28 * ${i.L});`);
+def('Spherize','UV',[UVIN,['C','Center',2,V4(.5)],['S','Strength',2,V4(10)],['O','Offset',2,V4(0)]],[['Out','Out',2]],(i,o)=>`vec2 d = ${i.UV} - ${i.C}; float d2 = dot(d, d); vec2 d4 = SPLAT2(d2 * d2) * ${i.S}; ${o.Out} = ${i.UV} + d * d4 + ${i.O};`);
+
+const HELP={
+sn:`float sg_rand(vec2 uv){ return frac(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453); }
+float sg_interp(float a, float b, float t){ return (1.0 - t) * a + (t * b); }
+float sg_value(vec2 uv){
+  vec2 i = floor(uv); vec2 f = frac(uv);
+  f = f * f * (3.0 - 2.0 * f);
+  float r0 = sg_rand(i); float r1 = sg_rand(i + vec2(1.0, 0.0));
+  float r2 = sg_rand(i + vec2(0.0, 1.0)); float r3 = sg_rand(i + vec2(1.0, 1.0));
+  return sg_interp(sg_interp(r0, r1, f.x), sg_interp(r2, r3, f.x), f.y);
+}
+float sg_SimpleNoise(vec2 UV, float Scale){
+  float t = 0.0;
+  t += sg_value(UV * Scale) * 0.125;
+  t += sg_value(UV * Scale / 2.0) * 0.25;
+  t += sg_value(UV * Scale / 4.0) * 0.5;
+  return t;
+}`,
+gn:`vec2 sg_gdir(vec2 p){
+  p = fmod(p, SPLAT2(289.0));
+  float x = fmod((34.0 * p.x + 1.0) * p.x, 289.0) + p.y;
+  x = fmod((34.0 * x + 1.0) * x, 289.0);
+  x = frac(x / 41.0) * 2.0 - 1.0;
+  return normalize(vec2(x - floor(x + 0.5), abs(x) - 0.5));
+}
+float sg_GradientNoise(vec2 UV, float Scale){
+  vec2 p = UV * Scale; vec2 ip = floor(p); vec2 fp = frac(p);
+  float d00 = dot(sg_gdir(ip), fp);
+  float d01 = dot(sg_gdir(ip + vec2(0.0, 1.0)), fp - vec2(0.0, 1.0));
+  float d10 = dot(sg_gdir(ip + vec2(1.0, 0.0)), fp - vec2(1.0, 0.0));
+  float d11 = dot(sg_gdir(ip + vec2(1.0, 1.0)), fp - vec2(1.0, 1.0));
+  fp = fp * fp * fp * (fp * (fp * 6.0 - 15.0) + 10.0);
+  return lerp(lerp(d00, d01, fp.y), lerp(d10, d11, fp.y), fp.x) + 0.5;
+}`,
+vor:`vec2 sg_vrand(vec2 UV, float offset){
+  UV = frac(sin(vec2(UV.x * 15.27 + UV.y * 99.41, UV.x * 47.63 + UV.y * 89.98)) * 46839.32);
+  return vec2(sin(UV.y * offset) * 0.5 + 0.5, cos(UV.x * offset) * 0.5 + 0.5);
+}
+vec2 sg_Voronoi(vec2 UV, float AngleOffset, float CellDensity){
+  vec2 g = floor(UV * CellDensity); vec2 f = frac(UV * CellDensity);
+  vec3 res = vec3(8.0, 0.0, 0.0);
+  for (int y = -1; y <= 1; y++) { for (int x = -1; x <= 1; x++) {
+    vec2 lattice = vec2(float(x), float(y));
+    vec2 offset = sg_vrand(lattice + g, AngleOffset);
+    float d = distance(lattice + offset, f);
+    if (d < res.x) { res = vec3(d, offset.x, offset.y); }
+  } }
+  return res.xy;
+}`};
+const HELP_ORDER=['sn','gn','vor'];
+
+def('Simple Noise','Procedural',[UVIN,['Scale','Scale',1,V4(500)]],[['Out','Out',1]],(i,o)=>`${o.Out} = sg_SimpleNoise(${i.UV}, ${i.Scale});`,{helpers:['sn']});
+def('Gradient Noise','Procedural',[UVIN,['Scale','Scale',1,V4(10)]],[['Out','Out',1]],(i,o)=>`${o.Out} = sg_GradientNoise(${i.UV}, ${i.Scale});`,{helpers:['gn']});
+def('Voronoi','Procedural',[UVIN,['AO','Angle Offset',1,V4(2)],['CD','Cell Density',1,V4(5)]],[['Out','Out',1],['Cells','Cells',1]],(i,o)=>`vec2 v = sg_Voronoi(${i.UV}, ${i.AO}, ${i.CD}); ${o.Out} = v.x; ${o.Cells} = v.y;`,{helpers:['vor']});
+def('Checkerboard','Procedural',[UVIN,['CA','Color A',3,[.2,.2,.2,1],{color:1}],['CB','Color B',3,[.7,.7,.7,1],{color:1}],['F','Frequency',2,V4(1)]],[['Out','Out',3]],(i,o)=>`vec2 uv = (${i.UV} + 0.5) * ${i.F};
+    vec4 dv = vec4(ddx(uv), ddy(uv));
+    vec2 dl = sqrt(vec2(dot(dv.xz, dv.xz), dot(dv.yw, dv.yw)));
+    vec2 d3 = 4.0 * abs(frac(uv + 0.25) - 0.5) - 1.0;
+    vec2 sc = 0.35 / dl;
+    float fl = sqrt(clamp(1.1 - max(dl.x, dl.y), 0.0, 1.0));
+    vec2 va = clamp(d3 * sc, -1.0, 1.0);
+    float a = saturate(0.5 + 0.5 * va.x * va.y * fl);
+    ${o.Out} = lerp(${i.CA}, ${i.CB}, SPLAT3(a));`);
+def('Rectangle','Procedural',[UVIN,['W','Width',1,V4(.5)],['H','Height',1,V4(.5)]],[['Out','Out',1]],(i,o)=>`vec2 d = abs(${i.UV} * 2.0 - 1.0) - vec2(${i.W}, ${i.H}); d = 1.0 - d / fwidth(d); ${o.Out} = saturate(min(d.x, d.y));`);
+def('Ellipse','Procedural',[UVIN,['W','Width',1,V4(.5)],['H','Height',1,V4(.5)]],[['Out','Out',1]],(i,o)=>`float d = length((${i.UV} * 2.0 - 1.0) / vec2(${i.W}, ${i.H})); ${o.Out} = saturate((1.0 - d) / fwidth(d));`);
+def('Polygon','Procedural',[UVIN,['N','Sides',1,V4(6)],['W','Width',1,V4(.5)],['H','Height',1,V4(.5)]],[['Out','Out',1]],(i,o)=>`float pi = 3.14159265; float aw = ${i.W} * cos(pi / ${i.N}); float ah = ${i.H} * cos(pi / ${i.N});
+    vec2 uv = (${i.UV} * 2.0 - 1.0) / vec2(aw, ah); uv.y *= -1.0;
+    float pc = atan2(uv.x, uv.y); float r = 2.0 * pi / ${i.N};
+    float dd = cos(floor(0.5 + pc / r) * r - pc) * length(uv);
+    ${o.Out} = saturate((1.0 - dd) / fwidth(dd));`);
+
+const mask=nd=>{let m=String(nd.props.mask||'').toLowerCase().replace(/[rgba]/g,c=>({r:'x',g:'y',b:'z',a:'w'})[c]).replace(/[^xyzw]/g,'').slice(0,4);return m||'x';};
+def('Split','Channel',[['In','In',4,V4(0)]],[['R','R',1],['G','G',1],['B','B',1],['A','A',1]],(i,o)=>`vec4 v = ${i.In}; ${o.R} = v.x; ${o.G} = v.y; ${o.B} = v.z; ${o.A} = v.w;`);
+def('Combine','Channel',[['R','R',1,V4(0)],['G','G',1,V4(0)],['B','B',1,V4(0)],['A','A',1,V4(0)]],[['RGBA','RGBA',4],['RGB','RGB',3],['RG','RG',2]],(i,o)=>`${o.RGBA} = vec4(${i.R}, ${i.G}, ${i.B}, ${i.A}); ${o.RGB} = ${o.RGBA}.xyz; ${o.RG} = ${o.RGBA}.xy;`);
+def('Swizzle','Channel',[['In','In',4,V4(0)]],[['Out','Out',nd=>mask(nd).length]],(i,o,n,nd)=>`${o.Out} = (${i.In}).${mask(nd)};`,{props:{mask:'xyzw'},ui:'mask'});
+
+def('Saturation','Artistic',[['In','In',3,V4(0)],['S','Saturation',1,V4(1)]],[['Out','Out',3]],(i,o)=>`vec3 c = ${i.In}; float l = dot(c, vec3(0.2126729, 0.7151522, 0.0721750)); ${o.Out} = SPLAT3(l) + ${i.S} * (c - SPLAT3(l));`);
+def('Contrast','Artistic',[['In','In',3,V4(0)],['C','Contrast',1,V4(1)]],[['Out','Out',3]],(i,o)=>`float m = pow(0.5, 2.2); ${o.Out} = (${i.In} - m) * ${i.C} + m;`);
+def('Hue','Artistic',[['In','In',3,V4(0)],['O','Offset',1,V4(0)]],[['Out','Out',3]],(i,o)=>`vec3 c = ${i.In};
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 P = lerp(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 Q = lerp(vec4(P.xyw, c.r), vec4(c.r, P.yzx), step(P.x, c.r));
+    float Dd = Q.x - min(Q.w, Q.y); float E = 1e-10;
+    vec3 hsv = vec3(abs(Q.z + (Q.w - Q.y) / (6.0 * Dd + E)), Dd / (Q.x + E), Q.x);
+    float hue = hsv.x + ${i.O} / 360.0;
+    hsv.x = (hue < 0.0) ? hue + 1.0 : (hue > 1.0) ? hue - 1.0 : hue;
+    vec4 K2 = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 P2 = abs(frac(hsv.xxx + K2.xyz) * 6.0 - K2.www);
+    ${o.Out} = hsv.z * lerp(K2.xxx, saturate(P2 - K2.xxx), hsv.y);`);
+const BLEND={Multiply:'b * s',Screen:'1.0 - (1.0 - s) * (1.0 - b)',Overlay:'',Add:'b + s',Subtract:'b - s',Lighten:'max(b, s)',Darken:'min(b, s)',Difference:'abs(s - b)'};
+def('Blend','Artistic',[['Base','Base','dyn',V4(0)],['Bl','Blend','dyn',V4(0)],['Op','Opacity',1,V4(1)]],[['Out','Out','dyn']],(i,o,n,nd)=>{const t=T(n),m=nd.props.mode;
+  const r=m==='Overlay'?`${t} r1 = 1.0 - 2.0 * (1.0 - b) * (1.0 - s); ${t} r2 = 2.0 * b * s; ${t} z = step(b, ${sp(n,'0.5')}); ${t} r = r2 * z + (1.0 - z) * r1;`:`${t} r = ${BLEND[m]||'b * s'};`;
+  return `${t} b = ${i.Base}; ${t} s = ${i.Bl}; ${r} ${o.Out} = lerp(b, r, ${i.Op});`;},{props:{mode:'Overlay'},ui:{mode:Object.keys(BLEND)}});
+
+const OPS={Equal:'==',NotEqual:'!=',Less:'<',LessOrEqual:'<=',Greater:'>',GreaterOrEqual:'>='};
+def('Comparison','Utility',[['A','A',1,V4(0)],['B','B',1,V4(0)]],[['Out','Out',1]],(i,o,n,nd)=>`${o.Out} = (${i.A} ${OPS[nd.props.op]||'=='} ${i.B}) ? 1.0 : 0.0;`,{props:{op:'Equal'},ui:{op:Object.keys(OPS)}});
+def('Branch','Utility',[['P','Predicate',1,V4(1)],['Tr','True','dyn',V4(1)],['Fa','False','dyn',V4(0)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = (${i.P} > 0.5) ? ${i.Tr} : ${i.Fa};`);
+def('Preview','Utility',[['In','In','dyn',V4(0)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = ${i.In};`);
+
+def('Sticky Note','Utility',[],[],null,{note:true,noPreview:true,props:{text:'Write a note…'}});
+def('Master','Master',[['base','Base Color',3,[.5,.5,.5,1],{color:1}],['emi','Emission',3,[0,0,0,1],{color:1}],['alpha','Alpha',1,V4(1)],['clip','Alpha Clip Threshold',1,V4(.5)]],[],null,{title:'Fragment',noMenu:true});
+const PLAB={unit:'Unit',mode:'Mode',op:'Op',c:'Value'};
+
+/* ---------------- state ---------------- */
+let S=null;const NM=new Map(),IM=new Map(),dimC=new Map();let ver=1;
+const sel=new Set();let selEdge=-1;
+const undoS=[],redoS=[];
+function newState(){return {nodes:[],edges:[],nextId:1,view:{x:40,y:40,s:1},settings:{mesh:'sphere',lit:'unlit',surface:'opaque',clip:false,cs:'linear'}};}
+function reindex(){NM.clear();IM.clear();dimC.clear();for(const n of S.nodes)NM.set(n.id,n);for(const e of S.edges)IM.set(e.to[0]+':'+e.to[1],e);}
+const inEdge=(id,p)=>IM.get(id+':'+p);
+const masterId=()=>S.nodes.find(n=>n.type==='Master').id;
+function addNode(type,x,y,values={},props={}){const d=D[type];const nd={id:S.nextId++,type,x:Math.round(x),y:Math.round(y),values:{},props:JSON.parse(JSON.stringify(d.props||{})),preview:!d.noPreview&&d.outputs.length>0};for(const k in values)nd.values[k]=values[k].slice();Object.assign(nd.props,props);S.nodes.push(nd);return nd;}
+function upstreamOrder(root){const order=[],seen=new Set();const visit=id=>{if(seen.has(id))return;seen.add(id);const nd=NM.get(id);if(!nd)return;for(const inp of D[nd.type].inputs){const e=inEdge(id,inp.id);if(e)visit(e.from[0]);}order.push(id);};visit(root);return order;}
+function connect(a,ap,b,bp){reindex();if(a===b)return false;if(upstreamOrder(a).includes(b))return false;const ex=inEdge(b,bp);if(ex)S.edges.splice(S.edges.indexOf(ex),1);S.edges.push({from:[a,ap],to:[b,bp]});reindex();return true;}
+function outDims(nd,outId){const o=D[nd.type].outputs.find(x=>x.id===outId);if(!o)return 4;if(typeof o.dims==='number')return o.dims;if(typeof o.dims==='function')return o.dims(nd);return dynDims(nd);}
+function dynDims(nd){if(dimC.has(nd.id))return dimC.get(nd.id);dimC.set(nd.id,1);let m=0;for(const inp of D[nd.type].inputs){if(inp.dims!=='dyn')continue;const e=inEdge(nd.id,inp.id);if(e){const src=NM.get(e.from[0]);if(!src)continue;const d=outDims(src,e.from[1]);if(d>1)m=m?Math.min(m,d):d;}}const r=m||1;dimC.set(nd.id,r);return r;}
+const snap=()=>JSON.stringify({nodes:S.nodes,edges:S.edges,nextId:S.nextId});
+function pushUndo(pre){undoS.push(pre);if(undoS.length>120)undoS.shift();redoS.length=0;updBar();}
+function restore(str){const o=JSON.parse(str);S.nodes=o.nodes;S.edges=o.edges;S.nextId=o.nextId;sel.clear();selEdge=-1;structural();}
+function undo(){if(!undoS.length)return;redoS.push(snap());restore(undoS.pop());}
+function redo(){if(!redoS.length)return;undoS.push(snap());restore(redoS.pop());}
+function structural(){reindex();ver++;renderNodes();save();}
+let pendingBump=false,lastBump=0;const bumpValues=()=>{pendingBump=true;};
+let saveT=0;const KEY='sgsim.v1';
+function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}},300);}
+function validGraph(o){return o&&Array.isArray(o.nodes)&&Array.isArray(o.edges)&&o.nodes.every(n=>D[n.type]&&typeof n.id==='number')&&o.nodes.some(n=>n.type==='Master');}
+function adopt(o){const b=newState();S=Object.assign(b,o);S.settings=Object.assign(newState().settings,o.settings||{});S.view=Object.assign({x:40,y:40,s:1},o.view||{});for(const n of S.nodes){n.values=n.values||{};n.props=Object.assign(JSON.parse(JSON.stringify(D[n.type].props||{})),n.props||{});}S.nextId=Math.max(S.nextId||1,...S.nodes.map(n=>n.id+1));reindex();}
+
+/* ---------------- code generation ---------------- */
+const vname=(id,o)=>`_${id}_${o}`;
+function newCtx(hlsl){const linear=S.settings.cs==='linear';const ctx={linear,hlsl,helpers:new Set(),samplers:[],usesTime:false,
+  color:c=>lit(linear?[s2l(c[0]),s2l(c[1]),s2l(c[2]),c[3]]:c,4),
+  sampler:nd=>{const name=`u_tex_${nd.id}`;if(!ctx.samplers.some(s=>s.name===name))ctx.samplers.push({name,tex:nd.props.tex});return name;}};return ctx;}
+function inputExprs(nd,ctx){const d=D[nd.type],i={};for(const inp of d.inputs){const td=inp.dims==='dyn'?dynDims(nd):inp.dims;const e=inEdge(nd.id,inp.id);
+  if(e&&NM.get(e.from[0])){const src=NM.get(e.from[0]);i[inp.id]=conv(vname(src.id,e.from[1]),outDims(src,e.from[1]),td);}
+  else if(typeof inp.def==='string'){const b=BIND[inp.def];i[inp.id]=conv(b[0],b[1],td);}
+  else{let v=(nd.values[inp.id]||inp.def).slice();if(inp.opt.color&&ctx.linear)v=v.map((x,k)=>k<3?s2l(x):x);i[inp.id]=lit(v,td);}}return i;}
+function genNode(nd,ctx){const d=D[nd.type];if(d.usesTime)ctx.usesTime=true;(d.helpers||[]).forEach(h=>ctx.helpers.add(h));const n=dynDims(nd);const i=inputExprs(nd,ctx),o={};let decl='';
+  for(const out of d.outputs){o[out.id]=vname(nd.id,out.id);decl+=`  ${T(outDims(nd,out.id))} ${o[out.id]};\n`;}
+  return `  // ${d.title} #${nd.id}\n${decl}  { ${d.code(i,o,n,nd,ctx)} }\n`;}
+function genBody(root,ctx){let body='';for(const id of upstreamOrder(root)){const nd=NM.get(id);if(nd.type!=='Master')body+=genNode(nd,ctx);}return body;}
+function prelude(linear){let s=`#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform float u_time; uniform int u_mode; uniform vec4 u_vp; uniform float u_yaw;
+out vec4 fragColor;
+float sg_die(vec3 q){vec3 d=abs(q)-vec3(0.6);return length(max(d,0.0))+min(max(d.x,max(d.y,d.z)),0.0)-0.13;}
+vec3 sg_rx(vec3 v,float a){float c=cos(a),s=sin(a);return vec3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);}
+vec3 sg_ry(vec3 v,float a){float c=cos(a),s=sin(a);return vec3(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);}
+#define TIME u_time
+#define atan2 atan
+#define lerp mix
+#define frac fract
+#define ddx dFdx
+#define ddy dFdy
+#define SPLAT2(x) vec2(x)
+#define SPLAT3(x) vec3(x)
+#define SPLAT4(x) vec4(x)
+const bool LINEAR = ${linear};
+`;for(const t of ['float','vec2','vec3','vec4'])s+=`${t} saturate(${t} x){ return clamp(x, 0.0, 1.0); }\n${t} fmod(${t} a, ${t} b){ return a - b * trunc(a / b); }\n`;
+  return s+`vec3 SRGB2LIN(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 LIN2SRGB(vec3 c){ c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+vec4 DECODE(vec4 c){ return LINEAR ? vec4(SRGB2LIN(c.rgb), c.a) : c; }
+#define TEXS(t, uv) DECODE(texture(t, uv))
+`;}
+const MAIN_HEAD=`void main(){
+  vec2 lp = (gl_FragCoord.xy - u_vp.xy) / u_vp.zw;
+  vec2 UV0 = lp; vec3 POS = vec3(lp - 0.5, 0.0); vec3 NRM = vec3(0.0, 0.0, 1.0); vec3 VIEW = vec3(0.0, 0.0, 1.0); vec4 SCREEN = vec4(lp, 0.0, 1.0);
+  float cov = 1.0;
+  if (u_mode == 1) {
+    vec2 p = (lp * 2.0 - 1.0) / 0.9; float r = length(p);
+    cov = clamp((1.0 - r) / max(fwidth(r), 1e-4), 0.0, 1.0);
+    vec3 n = normalize(vec3(p, sqrt(max(0.0, 1.0 - r * r)) + 1e-4));
+    float yc = cos(u_yaw), ys = sin(u_yaw);
+    vec3 on = vec3(yc * n.x - ys * n.z, n.y, ys * n.x + yc * n.z);
+    NRM = n; POS = n * 0.5;
+    UV0 = vec2(0.5 + atan(on.x, on.z) / 6.2831853, 0.5 + asin(clamp(on.y, -1.0, 1.0)) / 3.14159265);
+  } else if (u_mode == 2) {
+    vec2 p = (lp * 2.0 - 1.0) * 1.45; const float PIT = 0.5;
+    vec3 ro = sg_ry(sg_rx(vec3(p, 3.0), -PIT), -u_yaw), rd = sg_ry(sg_rx(vec3(0.0, 0.0, -1.0), -PIT), -u_yaw);
+    float t = 1.0, md = 1e9; bool hit = false;
+    for (int k = 0; k < 80; k++) { float d = sg_die(ro + rd * t); md = min(md, d); if (d < 0.0005) { hit = true; break; } t += d; if (t > 6.0) break; }
+    cov = hit ? 1.0 : clamp(1.0 - md / (2.6 / u_vp.z), 0.0, 1.0);
+    vec3 q = ro + rd * t; vec2 e = vec2(0.001, 0.0);
+    vec3 on = normalize(vec3(sg_die(q + e.xyy) - sg_die(q - e.xyy), sg_die(q + e.yxy) - sg_die(q - e.yxy), sg_die(q + e.yyx) - sg_die(q - e.yyx)));
+    NRM = sg_rx(sg_ry(on, u_yaw), PIT); POS = q * 0.5;
+    vec3 a = abs(q);
+    if (a.x >= a.y && a.x >= a.z) UV0 = vec2(-q.z * sign(q.x), q.y);
+    else if (a.y >= a.z) UV0 = vec2(q.x, -q.z * sign(q.y));
+    else UV0 = vec2(q.x * sign(q.z), q.y);
+    UV0 = UV0 / 1.46 + 0.5;
+  }
+`;
+function genGLSL(root){const ctx=newCtx(false);const body=genBody(root,ctx);const nd=NM.get(root);let tail;const st=S.settings;
+  if(nd.type==='Master'){const i=inputExprs(nd,ctx);const tr=st.surface==='transparent';
+    tail=`  vec3 base = ${i.base}; vec3 emi = ${i.emi}; float alpha = ${i.alpha}; float clipT = ${i.clip};
+  ${st.clip?'if (alpha < clipT) cov = 0.0;':''}
+  ${tr?'':'alpha = 1.0;'}
+  vec3 col = base + emi;
+  ${st.lit==='lit'?'vec3 L = normalize(vec3(-0.45, 0.6, 0.65)); vec3 H = normalize(L + VIEW); float ndl = max(dot(NRM, L), 0.0); col = base * (0.18 + 0.9 * ndl) + pow(max(dot(NRM, H), 0.0), 48.0) * 0.3 * ndl + emi;':''}
+  if (LINEAR) col = LIN2SRGB(col);
+  col = clamp(col, 0.0, 1.0);
+  vec2 cb = floor((gl_FragCoord.xy - u_vp.xy) / (u_vp.z / 24.0));
+  vec3 bg = ${tr||st.clip?'mix(vec3(0.21), vec3(0.29), fmod(cb.x + cb.y, 2.0))':'vec3(0.17)'};
+  fragColor = vec4(mix(bg, col, clamp(alpha, 0.0, 1.0) * cov), 1.0);
+}`;}
+  else{const o=D[nd.type].outputs[0];const d=outDims(nd,o.id);const v=vname(nd.id,o.id);
+    const pc=d===1?`vec3(${v})`:d===2?`vec3(${v}, 0.0)`:d===3?v:`${v}.rgb`;
+    tail=`  vec3 pc = ${pc};\n  if (LINEAR) pc = LIN2SRGB(pc);\n  fragColor = vec4(clamp(pc, 0.0, 1.0), 1.0);\n}`;}
+  const helpers=HELP_ORDER.filter(h=>ctx.helpers.has(h)).map(h=>HELP[h]).join('\n');
+  const samp=ctx.samplers.map(s=>`uniform sampler2D ${s.name};`).join('\n');
+  return {src:prelude(ctx.linear)+samp+'\n'+helpers+'\n'+MAIN_HEAD+body+tail,samplers:ctx.samplers,usesTime:ctx.usesTime,is3D:/\b(NRM|VIEW|POS)\b/.test(body)};}
+function toHLSL(s){return s.replace(/\bSPLAT([234])\(/g,'(float$1)(').replace(/\bvec([234])\b/g,'float$1').replace(/\bTEXS\((\w+),/g,'SAMPLE_TEXTURE2D($1.tex, $1.samplerstate,').replace(/\bTIME\b/g,'_Time.y');}
+function genHLSL(){const m=NM.get(masterId());const ctx=newCtx(true);const body=genBody(m.id,ctx);const i=inputExprs(m,ctx);
+  const helpers=HELP_ORDER.filter(h=>ctx.helpers.has(h)).map(h=>HELP[h]).join('\n\n');
+  const params=['float2 UV0','float3 POS','float3 NRM','float3 VIEW','float4 SCREEN',...ctx.samplers.map(s=>'UnityTexture2D '+s.name),'out float3 BaseColor','out float3 Emission','out float Alpha','out float AlphaClipThreshold'];
+  const hdr=`// Generated by Shader Graph Sim — approximate port of this graph for Unity.
+// Save as ShaderGraphSim.hlsl, add a Custom Function node (Type: File, Name: ShaderGraphSim).
+// Inputs:  UV0 (Vector2) <- UV node      POS (Vector3) <- Position (World)
+//          NRM (Vector3) <- Normal Vector (World)   VIEW (Vector3) <- View Direction (World, normalized)
+//          SCREEN (Vector4) <- Screen Position${ctx.samplers.length?'\n//          '+ctx.samplers.map(s=>s.name+' (Texture2D)').join(', '):''}
+// Outputs: BaseColor, Emission, Alpha, AlphaClipThreshold -> Fragment block.
+// Color constants are baked in ${ctx.linear?'linear':'gamma'} space. Uses ddx/fwidth, so fragment stage only.
+`;
+  return toHLSL(`${hdr}\n${helpers}\n\nvoid ShaderGraphSim_float(${params.join(', ')})\n{\n${body}  BaseColor = ${i.base};\n  Emission = ${i.emi};\n  Alpha = ${i.alpha};\n  AlphaClipThreshold = ${i.clip};\n}\n`);}
+
+/* ---------------- WebGL ---------------- */
+const glc=document.createElement('canvas');glc.width=glc.height=256;
+const gl=glc.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,preserveDrawingBuffer:false});
+const PV=160;let VSH=null;const progCache=new Map();let frameNo=0;const TEXS={};
+function initGL(){VSH=gl.createShader(gl.VERTEX_SHADER);gl.shaderSource(VSH,'#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}');gl.compileShader(VSH);gl.bindVertexArray(gl.createVertexArray());}
+function getProg(src){let p=progCache.get(src);if(p){p.t=frameNo;return p;}
+  const fs=gl.createShader(gl.FRAGMENT_SHADER);gl.shaderSource(fs,src);gl.compileShader(fs);
+  if(!gl.getShaderParameter(fs,gl.COMPILE_STATUS)){p={err:gl.getShaderInfoLog(fs)||'compile error',t:frameNo};gl.deleteShader(fs);}
+  else{const pr=gl.createProgram();gl.attachShader(pr,VSH);gl.attachShader(pr,fs);gl.linkProgram(pr);gl.deleteShader(fs);
+    if(!gl.getProgramParameter(pr,gl.LINK_STATUS))p={err:gl.getProgramInfoLog(pr)||'link error',t:frameNo};
+    else{const lc={};p={p:pr,t:frameNo,loc:n=>n in lc?lc[n]:(lc[n]=gl.getUniformLocation(pr,n))};}}
+  progCache.set(src,p);
+  if(progCache.size>260){const old=[...progCache.entries()].sort((a,b)=>a[1].t-b[1].t).slice(0,60);for(const [k,v] of old){if(v.p)gl.deleteProgram(v.p);progCache.delete(k);}}
+  return p;}
+const compCache=new Map();
+function getComp(key){let c=compCache.get(key);if(c&&c.ver===ver)return c;const root=key==='main'?masterId():key;
+  if(!NM.get(root))return null;const g=genGLSL(root);const p=getProg(g.src);c={ver,src:g.src,samplers:g.samplers,usesTime:g.usesTime,is3D:g.is3D,prog:p.p?p:null,err:p.err};compCache.set(key,c);return c;}
+function drawComp(c,size,mode){const p=c.prog;gl.viewport(0,0,size,size);gl.useProgram(p.p);gl.uniform1f(p.loc('u_time'),simT);gl.uniform1i(p.loc('u_mode'),mode);gl.uniform4f(p.loc('u_vp'),0,0,size,size);gl.uniform1f(p.loc('u_yaw'),yaw);
+  c.samplers.forEach((s,k)=>{gl.activeTexture(gl.TEXTURE0+k);gl.bindTexture(gl.TEXTURE_2D,(TEXS[s.tex]||TEXS.checker).tex);gl.uniform1i(p.loc(s.name),k);});gl.drawArrays(gl.TRIANGLES,0,3);}
+function addTex(key,name,src){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);TEXS[key]={name,tex:t};}
+function makeTextures(){const mk=(k,n,f)=>{const c=document.createElement('canvas');c.width=c.height=256;f(c.getContext('2d'));addTex(k,n,c);};
+  mk('checker','Checker',x=>{for(let i=0;i<8;i++)for(let j=0;j<8;j++){x.fillStyle=(i+j)%2?'#7d7d7d':'#c4c4c4';x.fillRect(i*32,j*32,32,32);}});
+  mk('grid','UV Grid',x=>{for(let i=0;i<8;i++)for(let j=0;j<8;j++){x.fillStyle=`hsl(${i*45},55%,${30+j*6}%)`;x.fillRect(i*32,j*32,32,32);x.fillStyle='#fff';x.font='bold 12px sans-serif';x.fillText('ABCDEFGH'[i]+(8-j),i*32+6,j*32+20);}x.strokeStyle='#fff';x.lineWidth=1.5;for(let k=0;k<=256;k+=32){x.beginPath();x.moveTo(k,0);x.lineTo(k,256);x.moveTo(0,k);x.lineTo(256,k);x.stroke();}});
+  mk('noise','Cloud Noise',x=>{x.fillStyle='#808080';x.fillRect(0,0,256,256);x.imageSmoothingEnabled=true;[4,8,16,32,64].forEach((s,k)=>{const c=document.createElement('canvas');c.width=c.height=s;const cx=c.getContext('2d');const im=cx.createImageData(s,s);for(let p=0;p<s*s;p++){const v=Math.random()*255;im.data.set([v,v,v,255],p*4);}cx.putImageData(im,0,0);x.globalAlpha=0.55/(k+1);x.drawImage(c,0,0,256,256);});x.globalAlpha=1;});
+  mk('bricks','Bricks',x=>{x.fillStyle='#d8d2c6';x.fillRect(0,0,256,256);for(let r=0;r<8;r++)for(let c=-1;c<4;c++){x.fillStyle=`hsl(${10+((r*7+c*3)%5)*3},48%,${36+((r+c)%3)*5}%)`;x.fillRect(c*64+(r%2)*32+3,r*32+3,58,26);}});}
+
+/* ---------------- DOM rendering ---------------- */
+const graphEl=$('#graph'),world=$('#world'),svg=$('#wires');
+const portEls=new Map();let pvList=[];const pvDrawn=new Map();
+function inlineEd(nd,inp,td){if(typeof inp.def==='string')return `<span class="bind">${BIND[inp.def][2]}</span>`;
+  const v=nd.values[inp.id]||inp.def;let h=`<span class="inl" data-i="${inp.id}" data-td="${td}">`;
+  if(inp.opt.color&&td>=3)h+=`<input type="color" value="${toHex(v)}">`;
+  else for(let k=0;k<td;k++)h+=`<span class="sc" data-k="${k}">${'XYZW'[k]}</span><input type="number" step="any" data-k="${k}" value="${+(+(v[k]??0)).toFixed(4)}">`;
+  return h+'</span>';}
+function propsHTML(nd,d){let h='';
+  if(d.ui==='color'){const c=nd.props.color;h=`<div class="prop"><input type="color" data-pc value="${toHex(c)}"><span>A</span><input type="number" step="any" data-pa value="${c[3]}"></div>`;}
+  else if(d.ui==='tex')h=`<div class="prop"><span>Texture</span><select data-tex>${Object.entries(TEXS).map(([k,t])=>`<option value="${esc(k)}"${k===nd.props.tex?' selected':''}>${esc(t.name)}</option>`).join('')}<option value="__up">Upload image…</option></select></div>`;
+  else if(d.ui==='mask')h=`<div class="prop"><span>Mask</span><input type="text" data-mask value="${esc(nd.props.mask)}" maxlength="4" style="width:64px"></div>`;
+  else if(d.ui)for(const [p,opts] of Object.entries(d.ui))h+=`<div class="prop"><span>${PLAB[p]||p}</span><select data-prop="${p}">${opts.map(o=>`<option${o===nd.props[p]?' selected':''}>${o}</option>`).join('')}</select></div>`;
+  return h;}
+function buildNode(nd){const d=D[nd.type],n=dynDims(nd);const el=document.createElement('div');
+  if(d.note){el.className='node note'+(sel.has(nd.id)?' sel':'');el.dataset.id=nd.id;el.style.transform=`translate(${nd.x}px,${nd.y}px)`;const t=String(nd.props.text||''),ed=editNotes.has(nd.id);
+    el.innerHTML=`<div class="nh"><span>Note</span><button data-act="ne">${ed?'Done':'Edit'}</button></div>`+(ed?`<textarea data-note rows="${Math.max(3,Math.ceil(t.length/32)+t.split('\n').length)}">${esc(t)}</textarea>`:`<div class="nt">${esc(t)}</div>`);return el;}
+  el.className='node'+(nd.type==='Master'?' master':'')+(sel.has(nd.id)?' sel':'');el.dataset.id=nd.id;el.style.transform=`translate(${nd.x}px,${nd.y}px)`;
+  let h=`<div class="nh"><span>${esc(d.title)}</span>${d.outputs.length?`<button data-act="pv" title="Toggle preview">${nd.preview?'▾':'▸'}</button>`:''}</div><div class="nb"><div class="col ins">`;
+  for(const inp of d.inputs){const td=inp.dims==='dyn'?n:inp.dims;const con=!!inEdge(nd.id,inp.id);h+=`<div class="row"><span class="port${con?' on':''}" data-n="${nd.id}" data-p="${inp.id}" data-d="in" style="--c:${PCOL[td]}"></span><span class="lbl">${esc(inp.name)}<small>(${td})</small></span>${con?'':inlineEd(nd,inp,td)}</div>`;}
+  h+='</div><div class="col outs">';
+  for(const out of d.outputs){const od=outDims(nd,out.id);const con=S.edges.some(e=>e.from[0]===nd.id&&e.from[1]===out.id);h+=`<div class="row"><span class="lbl">${esc(out.name)}<small>(${od})</small></span><span class="port${con?' on':''}" data-n="${nd.id}" data-p="${out.id}" data-d="out" style="--c:${PCOL[od]}"></span></div>`;}
+  h+='</div></div>';const ph=propsHTML(nd,d);if(ph)h+=`<div class="props">${ph}</div>`;
+  if(nd.preview)h+=`<canvas class="pv" data-n="${nd.id}" width="${PV}" height="${PV}"></canvas>`;
+  el.innerHTML=h;return el;}
+function renderNodes(){world.querySelectorAll('.node').forEach(n=>n.remove());portEls.clear();pvDrawn.clear();
+  const fr=document.createDocumentFragment();for(const nd of S.nodes)fr.appendChild(buildNode(nd));world.appendChild(fr);
+  world.querySelectorAll('.port').forEach(p=>portEls.set(p.dataset.n+':'+p.dataset.d+':'+p.dataset.p,p));
+  pvList=[...world.querySelectorAll('canvas.pv')].map(c=>({id:+c.dataset.n,canvas:c,ctx:c.getContext('2d'),el:c.closest('.node')}));
+  drawWires();updBar();}
+function portPos(n,d,p){const el=portEls.get(n+':'+d+':'+p);if(!el)return null;const r=el.getBoundingClientRect(),w=world.getBoundingClientRect(),s=S.view.s;return [(r.left+r.width/2-w.left)/s,(r.top+r.height/2-w.top)/s];}
+const curve=(a,b)=>{const dx=Math.max(30,Math.abs(b[0]-a[0])*0.5);return `M${a[0]},${a[1]} C${a[0]+dx},${a[1]} ${b[0]-dx},${b[1]} ${b[0]},${b[1]}`;};
+function drawWires(){let h='';S.edges.forEach((e,k)=>{const a=portPos(e.from[0],'out',e.from[1]),b=portPos(e.to[0],'in',e.to[1]);if(!a||!b)return;const src=NM.get(e.from[0]);const c=curve(a,b);
+  h+=`<path d="${c}" stroke="${PCOL[outDims(src,e.from[1])]||'#ccc'}"${k===selEdge?' class="sel"':''}/><path class="hit" data-e="${k}" d="${c}"/>`;});
+  svg.innerHTML=h+'<path id="tmpw" d="" stroke="#fff" stroke-dasharray="6 4"/>';}
+function renderSel(){world.querySelectorAll('.node').forEach(el=>el.classList.toggle('sel',sel.has(+el.dataset.id)));drawWires();updBar();}
+function applyView(){const v=S.view;world.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`;const gs=24*v.s;graphEl.style.backgroundSize=`${gs}px ${gs}px`;graphEl.style.backgroundPosition=`${v.x}px ${v.y}px`;}
+function updBar(){$('#b_undo').disabled=!undoS.length;$('#b_redo').disabled=!redoS.length;const any=[...sel].some(id=>NM.get(id)&&NM.get(id).type!=='Master');$('#b_del').disabled=!(any||selEdge>=0);$('#b_dup').disabled=!any;}
+let toastT=0;function toast(m,ms=3200){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),ms);}
+const toWorld=(cx,cy)=>{const g=graphEl.getBoundingClientRect();return [(cx-g.left-S.view.x)/S.view.s,(cy-g.top-S.view.y)/S.view.s];};
+function zoomAt(cx,cy,ns){ns=clamp(ns,0.2,2.5);const [wx,wy]=toWorld(cx,cy);const g=graphEl.getBoundingClientRect();S.view.s=ns;S.view.x=cx-g.left-wx*ns;S.view.y=cy-g.top-wy*ns;applyView();save();}
+function fit(){const els=[...world.querySelectorAll('.node')];if(!els.length)return;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const el of els){const nd=NM.get(+el.dataset.id);x0=Math.min(x0,nd.x);y0=Math.min(y0,nd.y);x1=Math.max(x1,nd.x+el.offsetWidth);y1=Math.max(y1,nd.y+el.offsetHeight);}
+  const g=graphEl.getBoundingClientRect(),pad=24;let pl=0,pt=0;const le=!$('#chal').hidden?$('#chal'):$('#lesson');if(!le.hidden){const r=le.getBoundingClientRect();if(innerWidth>=900)pl=r.right-g.left+6;else pt=r.bottom-g.top+4;}
+  const s=clamp(Math.min((g.width-pl-2*pad)/(x1-x0),(g.height-pt-2*pad)/(y1-y0)),0.15,1.1);
+  S.view={s,x:pl+(g.width-pl-(x1-x0)*s)/2-x0*s,y:pt+(g.height-pt-(y1-y0)*s)/2-y0*s};applyView();save();}
+
+/* ---------------- interaction ---------------- */
+let drag=null,lpTimer=0,pendingTap=null,editPre=null;const ptrs=new Map();let lastPtr={x:innerWidth/2,y:innerHeight/2};
+function clearPending(){if(pendingTap){const el=portEls.get(pendingTap.n+':'+pendingTap.d+':'+pendingTap.p);el&&el.classList.remove('pending');}pendingTap=null;}
+graphEl.addEventListener('contextmenu',e=>{e.preventDefault();if(!e.target.closest('input,select'))openSearch(e.clientX,e.clientY);});
+graphEl.addEventListener('pointerdown',e=>{
+  if(e.button===2)return;lastPtr={x:e.clientX,y:e.clientY};const t=e.target;
+  if(t.closest('.sc')){startScrub(e,t.closest('.sc'));return;}
+  if(t.closest('input,select,button,textarea'))return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2&&drag&&drag.kind==='pan'){startPinch();return;}
+  if(ptrs.size>1)return;
+  graphEl.setPointerCapture(e.pointerId);
+  const port=t.closest('.port');if(port){startWire(e,port);return;}
+  const hit=t.closest('path.hit');if(hit){drag={kind:'edge',e:+hit.dataset.e};return;}
+  const ne=t.closest('.node');if(ne){startNode(e,ne);return;}
+  drag={kind:'pan',sx:e.clientX,sy:e.clientY,vx:S.view.x,vy:S.view.y,moved:false};
+  clearTimeout(lpTimer);lpTimer=setTimeout(()=>{if(drag&&drag.kind==='pan'&&!drag.moved){drag=null;ptrs.clear();openSearch(e.clientX,e.clientY,pendingTap);}},550);
+});
+graphEl.addEventListener('pointermove',e=>{lastPtr={x:e.clientX,y:e.clientY};if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(!drag)return;
+  if(drag.kind==='pan'){const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(Math.hypot(dx,dy)>6){drag.moved=true;clearTimeout(lpTimer);}S.view.x=drag.vx+dx;S.view.y=drag.vy+dy;applyView();}
+  else if(drag.kind==='pinch')updPinch();
+  else if(drag.kind==='node'){const s=S.view.s,dx=(e.clientX-drag.sx)/s,dy=(e.clientY-drag.sy)/s;if(Math.hypot(dx*s,dy*s)>4)drag.moved=true;if(!drag.moved)return;
+    for(const [id,x,y] of drag.start){const nd=NM.get(id);nd.x=Math.round(x+dx);nd.y=Math.round(y+dy);const el=world.querySelector(`.node[data-id="${id}"]`);if(el)el.style.transform=`translate(${nd.x}px,${nd.y}px)`;}drawWires();}
+  else if(drag.kind==='wire'){if(!drag.moved&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>6){drag.moved=true;clearPending();
+      if(drag.detach){const ex=drag.detach;S.edges.splice(S.edges.indexOf(ex),1);reindex();ver++;drag.from={n:ex.from[0],p:ex.from[1],d:'out'};renderNodes();}}
+    if(drag.moved)updTmp(e.clientX,e.clientY);}
+  else if(drag.kind==='scrub'){const dx=e.clientX-drag.sx;if(Math.abs(dx)>2)drag.moved=true;const step=Math.max(0.01,Math.abs(drag.v0)*0.01)*(e.shiftKey?0.1:1);const nv=+(drag.v0+dx*step).toFixed(4);
+    const v=(drag.nd.values[drag.inp.id]||drag.inp.def).slice();if(drag.td===1)v.fill(nv);else v[drag.k]=nv;drag.nd.values[drag.inp.id]=v;if(drag.input)drag.input.value=nv;bumpValues();}
+});
+function up(e){ptrs.delete(e.pointerId);clearTimeout(lpTimer);if(!drag)return;const k=drag.kind;
+  if(k==='pinch'){if(ptrs.size===0)drag=null;else{const [p]=ptrs.values();drag={kind:'pan',sx:p.x,sy:p.y,vx:S.view.x,vy:S.view.y,moved:true};}save();return;}
+  const d=drag;drag=null;
+  if(k==='pan'){if(!d.moved){if(pendingTap){const p=pendingTap;openSearch(e.clientX,e.clientY,p);}else{sel.clear();selEdge=-1;renderSel();}}save();}
+  else if(k==='node'){if(d.moved){pushUndo(d.pre);save();}}
+  else if(k==='edge'){selEdge=d.e;sel.clear();renderSel();}
+  else if(k==='wire')finishWire(e,d);
+  else if(k==='scrub'){if(d.moved){pushUndo(d.pre);save();}else if(d.input)d.input.focus();}
+}
+graphEl.addEventListener('pointerup',up);graphEl.addEventListener('pointercancel',up);
+graphEl.addEventListener('wheel',e=>{if(e.target.closest('select'))return;e.preventDefault();zoomAt(e.clientX,e.clientY,S.view.s*Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)));},{passive:false});
+function startPinch(){const [a,b]=[...ptrs.values()];clearTimeout(lpTimer);drag={kind:'pinch',d0:Math.hypot(a.x-b.x,a.y-b.y)||1,s0:S.view.s,w:toWorld((a.x+b.x)/2,(a.y+b.y)/2)};for(const id of ptrs.keys())try{graphEl.setPointerCapture(id);}catch(_){}}
+function updPinch(){const [a,b]=[...ptrs.values()];if(!b)return;const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,g=graphEl.getBoundingClientRect();const ns=clamp(drag.s0*Math.hypot(a.x-b.x,a.y-b.y)/drag.d0,0.2,2.5);S.view.s=ns;S.view.x=mx-g.left-drag.w[0]*ns;S.view.y=my-g.top-drag.w[1]*ns;applyView();}
+function startNode(e,ne){const id=+ne.dataset.id;if(e.shiftKey||e.ctrlKey||e.metaKey){sel.has(id)?sel.delete(id):sel.add(id);}else if(!sel.has(id)){sel.clear();sel.add(id);}selEdge=-1;renderSel();
+  drag={kind:'node',sx:e.clientX,sy:e.clientY,pre:snap(),start:[...sel].map(i=>[i,NM.get(i).x,NM.get(i).y]),moved:false};}
+function startWire(e,port){const n=+port.dataset.n,p=port.dataset.p,d=port.dataset.d;drag={kind:'wire',from:{n,p,d},pre:snap(),sx:e.clientX,sy:e.clientY,moved:false,detach:d==='in'?inEdge(n,p):null};}
+function startScrub(e,el){const ne=el.closest('.node'),inl=el.closest('.inl');const nd=NM.get(+ne.dataset.id);const inp=D[nd.type].inputs.find(x=>x.id===inl.dataset.i);const k=+el.dataset.k;
+  drag={kind:'scrub',nd,inp,k,td:+inl.dataset.td,input:inl.querySelector(`input[data-k="${k}"]`),v0:+((nd.values[inp.id]||inp.def)[k]??0),sx:e.clientX,pre:snap(),moved:false};graphEl.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});}
+function updTmp(cx,cy){const f=drag.from;const a=portPos(f.n,f.d,f.p);const el=$('#tmpw');if(!a||!el)return;const w=toWorld(cx,cy);el.setAttribute('d',f.d==='out'?curve(a,w):curve(w,a));}
+function portAt(cx,cy,dir){let el=document.elementFromPoint(cx,cy);el=el&&el.closest('.port');if(el&&el.dataset.d===dir)return el;let best=null,bd=30;
+  for(const p of portEls.values()){if(p.dataset.d!==dir)continue;const r=p.getBoundingClientRect();const d=Math.hypot(r.left+r.width/2-cx,r.top+r.height/2-cy);if(d<bd){bd=d;best=p;}}return best;}
+function tryConnect(a,b,pre){const ok=a.d==='out'?connect(a.n,a.p,b.n,b.p):connect(b.n,b.p,a.n,a.p);if(ok){pushUndo(pre);structural();}else toast("Can't connect — that would create a loop");return ok;}
+function finishWire(e,d){const f=d.from;if(!d.moved){tapPort(f);return;}const tw=$('#tmpw');tw&&tw.setAttribute('d','');
+  const tgt=portAt(e.clientX,e.clientY,f.d==='out'?'in':'out');
+  if(tgt&&+tgt.dataset.n!==f.n){if(tryConnect(f,{n:+tgt.dataset.n,p:tgt.dataset.p},d.pre))return;}
+  if(d.detach){pushUndo(d.pre);structural();return;}
+  if(!tgt)openSearch(e.clientX,e.clientY,f);}
+function tapPort(f){if(pendingTap){const p=pendingTap;clearPending();if(p.n===f.n&&p.p===f.p&&p.d===f.d)return;if(p.d!==f.d&&p.n!==f.n){tryConnect(p,f,snap());return;}}
+  pendingTap=f;const el=portEls.get(f.n+':'+f.d+':'+f.p);el&&el.classList.add('pending');toast('Tap another port to connect, or tap empty space to add a node');}
+function delSel(){const pre=snap();let ch=false;if(selEdge>=0&&S.edges[selEdge]){S.edges.splice(selEdge,1);ch=true;}selEdge=-1;
+  for(const id of sel){if(!NM.get(id)||NM.get(id).type==='Master')continue;S.nodes=S.nodes.filter(n=>n.id!==id);S.edges=S.edges.filter(e=>e.from[0]!==id&&e.to[0]!==id);ch=true;}
+  sel.clear();if(ch){pushUndo(pre);structural();}else renderSel();}
+function dup(){const ids=[...sel].filter(id=>NM.get(id)&&NM.get(id).type!=='Master');if(!ids.length)return;const pre=snap(),map=new Map();sel.clear();
+  for(const id of ids){const c=JSON.parse(JSON.stringify(NM.get(id)));c.id=S.nextId++;c.x+=40;c.y+=40;S.nodes.push(c);map.set(id,c.id);sel.add(c.id);}
+  for(const e of [...S.edges])if(map.has(e.from[0])&&map.has(e.to[0]))S.edges.push({from:[map.get(e.from[0]),e.from[1]],to:[map.get(e.to[0]),e.to[1]]});pushUndo(pre);structural();}
+
+world.addEventListener('focusin',e=>{if(e.target.matches('input'))editPre=snap();});
+world.addEventListener('input',e=>{const t=e.target,ne=t.closest('.node');if(!ne)return;const nd=NM.get(+ne.dataset.id);if(t.matches('textarea[data-note]')){nd.props.text=t.value;save();return;}const inl=t.closest('.inl');
+  if(inl){const inp=D[nd.type].inputs.find(x=>x.id===inl.dataset.i);const v=(nd.values[inp.id]||inp.def).slice();
+    if(t.type==='color'){const c=hexTo(t.value);v[0]=c[0];v[1]=c[1];v[2]=c[2];}else{const x=parseFloat(t.value);if(isNaN(x))return;if(+inl.dataset.td===1)v.fill(x);else v[+t.dataset.k]=x;}
+    nd.values[inp.id]=v;bumpValues();return;}
+  if(t.matches('[data-pc]')){nd.props.color=[...hexTo(t.value),nd.props.color[3]];bumpValues();}
+  else if(t.matches('[data-pa]')){const x=parseFloat(t.value);if(!isNaN(x)){nd.props.color[3]=x;bumpValues();}}});
+world.addEventListener('change',e=>{const t=e.target,ne=t.closest('.node');if(!ne)return;const nd=NM.get(+ne.dataset.id);
+  if(t.matches('[data-prop]')){const pre=snap();nd.props[t.dataset.prop]=t.value;pushUndo(pre);structural();return;}
+  if(t.matches('[data-mask]')){editPre=null;const pre=snap();nd.props.mask=t.value;pushUndo(pre);structural();return;}
+  if(t.matches('[data-tex]')){if(t.value==='__up'){upTarget=nd.id;t.value=nd.props.tex;$('#texFile').click();return;}const pre=snap();nd.props.tex=t.value;pushUndo(pre);structural();return;}
+  if(editPre){pushUndo(editPre);editPre=null;save();}});
+world.addEventListener('click',e=>{const ne=e.target.closest('button[data-act="ne"]');if(ne){const id=+ne.closest('.node').dataset.id;editNotes.has(id)?editNotes.delete(id):editNotes.add(id);renderNodes();const ta=world.querySelector(`.node[data-id="${id}"] textarea`);ta&&ta.focus();return;}
+  const b=e.target.closest('button[data-act="pv"]');if(!b)return;const nd=NM.get(+b.closest('.node').dataset.id);nd.preview=!nd.preview;renderNodes();save();});
+let upTarget=null,upN=1;
+$('#texFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f||!gl)return;const img=new Image();img.onload=()=>{const k='up'+(upN++);addTex(k,f.name.slice(0,24),img);URL.revokeObjectURL(img.src);const nd=NM.get(upTarget);if(nd){const pre=snap();nd.props.tex=k;pushUndo(pre);}structural();toast('Uploaded textures last until you reload the page');};img.src=URL.createObjectURL(f);});
+
+/* ---------------- search ---------------- */
+const srchEl=$('#search'),sq=$('#sq'),sl=$('#sl');let srch=null,sItems=[],sAct=0;
+function openSearch(cx,cy,pending=null){clearPending();srch={pos:toWorld(cx,cy),pending};srchEl.hidden=false;const mob=innerWidth<640;srchEl.classList.toggle('sheet',mob);
+  if(!mob){srchEl.style.left=clamp(cx,8,innerWidth-280)+'px';srchEl.style.top=clamp(cy,54,innerHeight-400)+'px';}
+  sq.value='';fillSearch();if(matchMedia('(pointer:fine)').matches)setTimeout(()=>sq.focus(),0);}
+function closeSearch(){srchEl.hidden=true;srch=null;sq.blur();}
+function fillSearch(){const q=sq.value.toLowerCase().replace(/\s+/g,'');const p=srch&&srch.pending;sItems=[];let h='';
+  for(const cat of CATS){const list=Object.values(D).filter(d=>d.cat===cat&&!d.noMenu&&(!q||d.title.toLowerCase().replace(/\s+/g,'').includes(q)||cat.toLowerCase().startsWith(q))&&(!p||(p.d==='out'?d.inputs.length:d.outputs.length)));
+    if(!list.length)continue;h+=`<div class="cat">${cat}</div>`;for(const d of list){h+=`<div class="it" data-i="${sItems.length}">${esc(d.title)}</div>`;sItems.push(d.type);}}
+  sl.innerHTML=h||'<div class="cat">No matching nodes</div>';sAct=0;markAct();}
+function markAct(){sl.querySelectorAll('.it').forEach(el=>el.classList.toggle('act',+el.dataset.i===sAct));const a=sl.querySelector('.it.act');a&&a.scrollIntoView({block:'nearest'});}
+function pick(type){const s=srch;closeSearch();if(!s)return;const pre=snap();let [x,y]=s.pos;if(s.pending&&s.pending.d==='in')x-=220;const nd=addNode(type,x,y-14);reindex();const d=D[type];
+  if(s.pending){const p=s.pending;if(p.d==='out'){const sd=outDims(NM.get(p.n),p.p);const ip=d.inputs.find(i=>i.dims===sd)||d.inputs.find(i=>i.dims==='dyn')||d.inputs[0];if(ip)connect(p.n,p.p,nd.id,ip.id);}
+    else{const pi=D[NM.get(p.n).type].inputs.find(i=>i.id===p.p);const op=d.outputs.find(o=>o.dims===pi.dims)||d.outputs[0];if(op)connect(nd.id,op.id,p.n,p.p);}}
+  sel.clear();sel.add(nd.id);selEdge=-1;pushUndo(pre);structural();}
+sq.addEventListener('input',fillSearch);
+sq.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){sAct=Math.min(sItems.length-1,sAct+1);markAct();e.preventDefault();}else if(e.key==='ArrowUp'){sAct=Math.max(0,sAct-1);markAct();e.preventDefault();}else if(e.key==='Enter'){if(sItems[sAct])pick(sItems[sAct]);}else if(e.key==='Escape')closeSearch();});
+sl.addEventListener('click',e=>{const it=e.target.closest('.it');if(it)pick(sItems[+it.dataset.i]);});
+document.addEventListener('pointerdown',e=>{if(!srchEl.hidden&&!e.target.closest('#search')&&!e.target.closest('#b_add'))closeSearch();},true);
+
+/* ---------------- toolbar, panels, keys ---------------- */
+$('#b_add').onclick=()=>{if(!srchEl.hidden){closeSearch();return;}const g=graphEl.getBoundingClientRect();openSearch(g.left+g.width*0.4,g.top+g.height*0.35,pendingTap);};
+$('#b_undo').onclick=undo;$('#b_redo').onclick=redo;$('#b_del').onclick=delSel;$('#b_dup').onclick=dup;$('#b_fit').onclick=fit;
+$('#b_file').onchange=e=>{const k=e.target.value;e.target.value='';
+  if(k==='copy'){const txt=JSON.stringify(S,null,1);navigator.clipboard.writeText(txt).then(()=>toast('Graph JSON copied'),()=>{openCode(txt,'Graph JSON');});}
+  else if(k==='paste'){$('#ptext').value='';$('#pastem').hidden=false;}
+  else if(k==='ld')$('#jsonFile').click();
+  else if(k==='new')$('#libempty').click();};
+function loadJSONText(txt){try{const o=JSON.parse(txt);if(!validGraph(o))throw 0;const pre=snap();adopt(o);sel.clear();selEdge=-1;syncSettings();showLesson();showChal();pushUndo(pre);structural();fit();toast('Graph loaded');return true;}catch(_){toast('That isn\'t a Shader Graph Sim graph');return false;}}
+$('#jsonFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)f.text().then(loadJSONText);});
+$('#pok').onclick=()=>{if(loadJSONText($('#ptext').value))$('#pastem').hidden=true;};$('#pclose').onclick=()=>$('#pastem').hidden=true;
+let codeLang='glsl';
+function openCode(txt){$('#ctext').textContent=txt;$('#codem').hidden=false;}
+function showCode(){$('#codem').querySelectorAll('[data-l]').forEach(b=>b.classList.toggle('on',b.dataset.l===codeLang));const c=getComp('main');openCode(codeLang==='glsl'?(c?c.src:''):genHLSL());}
+$('#b_code').onclick=()=>{codeLang='glsl';showCode();};
+$('#codem').querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{codeLang=b.dataset.l;showCode();});
+$('#cclose').onclick=()=>$('#codem').hidden=true;
+$('#ccopy').onclick=()=>{navigator.clipboard.writeText($('#ctext').textContent).then(()=>toast('Copied'),()=>{const r=document.createRange();r.selectNodeContents($('#ctext'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selected — copy with your keyboard or menu');});};
+const pvp=$('#pvp'),pvc=$('#pv'),pctx=pvc.getContext('2d');let yaw=0.6,paused=false,simT=0;
+$('#pvmin').onclick=()=>{pvp.classList.toggle('min');$('#pvmin').textContent=pvp.classList.contains('min')?'+':'–';};
+$('#pvbig').onclick=()=>pvp.classList.toggle('big');
+$('#pvplay').onclick=()=>{paused=!paused;$('#pvplay').textContent=paused?'▶':'❚❚';};
+pvc.addEventListener('pointerdown',e=>{pvc.setPointerCapture(e.pointerId);const sx=e.clientX,y0=yaw;const mv=ev=>{yaw=y0+(ev.clientX-sx)*0.012;};const u=()=>{pvc.removeEventListener('pointermove',mv);pvc.removeEventListener('pointerup',u);};pvc.addEventListener('pointermove',mv);pvc.addEventListener('pointerup',u);});
+const SETS=[['mesh','mesh'],['s_lit','lit'],['s_surf','surface'],['s_cs','cs']];
+function syncSettings(){for(const [id,k] of SETS)$('#'+id).value=S.settings[k];$('#s_clip').checked=!!S.settings.clip;}
+for(const [id,k] of SETS)$('#'+id).onchange=e=>{S.settings[k]=e.target.value;ver++;save();};
+$('#s_clip').onchange=e=>{S.settings.clip=e.target.checked;ver++;save();};
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')){if(e.key==='Escape')e.target.blur();return;}const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  if(k==='escape'){closeSearch();$('#codem').hidden=true;$('#pastem').hidden=true;$('#libm').hidden=true;$('#dailym').hidden=true;clearPending();}
+  else if(k==='delete'||k==='backspace'){delSel();e.preventDefault();}
+  else if(mod&&k==='z'){e.shiftKey?redo():undo();e.preventDefault();}
+  else if(mod&&k==='y'){redo();e.preventDefault();}
+  else if(mod&&k==='d'){dup();e.preventDefault();}
+  else if(k===' '&&!mod){openSearch(lastPtr.x,lastPtr.y);e.preventDefault();}
+  else if(k==='f'&&!mod)fit();});
+
+/* ---------------- lesson library ---------------- */
+const LV={1:'Beginner',2:'Intermediate',3:'Advanced'};
+const LCATS=['1 · Basics','2 · Shapes & patterns','3 · Noise','4 · UV tricks','5 · Game effects','6 · Lighting & 3D','7 · Dice skins'];
+const LIB=[];
+const X=(cat,id,title,lvl,set,desc,tries,g)=>LIB.push({cat:LCATS[cat-1],id,title,lvl,set,desc,tries,g});
+const Q=c=>['Color',{},{color:[...c,1]}];
+
+// ---- 1 Basics
+X(1,'uv','UV coordinates',1,{mesh:'quad'},
+"Every pixel needs to know where it is. UV is that address: two numbers from 0 to 1 across the surface. Shown as a color, U becomes red and V becomes green, so the bottom-left corner is black (0,0) and the top-right is yellow (1,1).",
+["Switch the preview from Quad to Sphere and see how the UVs wrap around it.","Open Code: the whole shader is basically one line, UV into Base Color."],
+(A,L,N,M)=>{const uv=A('UV');L(uv,M,'base');N('UV = position on the surface.\nRed = U (left → right)\nGreen = V (bottom → top)',uv);});
+X(1,'split','Split a vector',1,{mesh:'quad'},
+"A UV is two numbers glued together. Split pulls a vector apart into single channels (R, G, B, A) so you can use each one on its own. Here only U (the R channel) is used, giving a black-to-white ramp from left to right.",
+["Drag the G output onto Base Color instead: the ramp now runs bottom to top.","Plug R into Alpha and set Surface to Transparent in Graph Settings."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split');L(uv,s,'In');L(s,M,'base','R');N('Split: one vector in, four single numbers out. R here is the U coordinate.',s);});
+X(1,'color','Color, lighting and emission',1,{mesh:'sphere',lit:'lit'},
+"Base Color is the surface color that light falls on, so it gets shading. Emission is light the surface gives off by itself: it is added on top and ignores lighting, which is why the dark side still glows blue.",
+["Set Material to Unlit in Graph Settings: Base Color loses its shading.","Change the Emission color to black, then to bright orange."],
+(A,L,N,M)=>{const c=A(...Q([0.9,0.35,0.2])),e=A(...Q([0.05,0.08,0.35]));L(c,M,'base');L(e,M,'emi');N('Base Color: shaded by the light.',c);N('Emission: glows even in shadow.',e);});
+X(1,'step','Step: hard edges',1,{mesh:'quad'},
+"Step is a yes/no test: it outputs 0 when In is below Edge and 1 once In reaches it. Feeding it the U ramp splits the square into black and white exactly at the Edge value. Almost every crisp shape in a shader has a Step hiding in it.",
+["Scrub the Edge value by dragging the little X label, and watch the line move.","Feed G instead of R to get a horizontal split."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),st=A('Step',{Edge:0.5});L(uv,s,'In');L(s,st,'In','R');L(st,M,'base');N('Step(Edge, In)\n= 0 if In < Edge\n= 1 otherwise',st);});
+X(1,'smooth','Smoothstep: soft edges',1,{mesh:'quad'},
+"Smoothstep is a soft Step. Below Edge1 it outputs 0, above Edge2 it outputs 1, and in between it eases smoothly. The gap between the two edges controls how blurry the transition is.",
+["Move Edge1 and Edge2 close together until it looks like a Step.","Set Edge1 to 0 and Edge2 to 1: the whole ramp becomes an S-curve."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),st=A('Smoothstep',{E1:0.3,E2:0.7});L(uv,s,'In');L(s,st,'In','R');L(st,M,'base');N('0 below Edge1, 1 above Edge2, smooth in between.',st);});
+X(1,'lerp','Lerp: blend two colors',1,{mesh:'quad'},
+"Lerp (linear interpolation) mixes A and B using T: T = 0 gives A, T = 1 gives B, 0.5 gives half of each. Driving T with a ramp turns two colors into a gradient. Lerp is how you paint any black-and-white mask with real colors.",
+["Put a Step between Split and Lerp for a hard two-tone split.","Drive T with G for a vertical gradient."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),a=A(...Q([0.1,0.15,0.45])),b=A(...Q([1,0.6,0.25])),l=A('Lerp');L(uv,s,'In');L(a,l,'A');L(b,l,'B');L(s,l,'T','R');L(l,M,'base');N('Lerp = A × (1 − T) + B × T',l);});
+X(1,'tile','Tiling and Fraction: repeat',1,{mesh:'quad'},
+"Multiplying UV by 4 makes it run from 0 to 4 instead of 0 to 1. Fraction then throws away the whole-number part (3.7 becomes 0.7), so the 0–1 pattern restarts four times. Multiply-then-Fraction is how shaders repeat anything.",
+["Change Tiling to (8, 2).","Set an Offset and watch the tiles slide."],
+(A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[4,4]}),f=A('Fraction');L(t,f,'In');L(f,M,'base');N('UV × 4 → values from 0 to 4',t);N('Fraction keeps only what is after the decimal point, so the ramp restarts every 1.',f);});
+X(1,'circle','Distance: draw a circle',1,{mesh:'quad'},
+"Distance measures how far each pixel's UV is from a point, here the center (0.5, 0.5). The result is a radial gradient called a distance field. A Step on it keeps everything closer than 0.3, which is a circle.",
+["Swap the Step for a Smoothstep (Edge1 0.29, Edge2 0.3, In = distance, then One Minus) for smooth edges.","Change the B point of Distance to move the circle."],
+(A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]}),st=A('Step',{In:0.3});L(uv,d,'A');L(d,st,'Edge');L(st,M,'base');N('Distance field: 0 at the center, growing outward.',d);N('1 where distance < 0.3.\nNote the distance goes into Edge.',st);});
+X(1,'time','Animate with Time',1,{mesh:'sphere'},
+"Time counts seconds since the preview started. Sine Time swings between −1 and 1, Remap squeezes that into 0–1, and Lerp turns it into a color pulse. Anything you can drive with a number, you can animate this way.",
+["Pause the preview (❚❚) to freeze time.","Use Time × 3 through a Sine node instead of Sine Time to pulse faster."],
+(A,L,N,M)=>{const t=A('Time'),r=A('Remap'),a=A(...Q([0.2,0.1,0.5])),b=A(...Q([0.1,0.9,0.8])),l=A('Lerp');L(t,r,'In','Sine');L(a,l,'A');L(b,l,'B');L(r,l,'T');L(l,M,'base');N('Sine Time goes −1 → 1 → −1 …\nRemap turns it into 0 → 1.',r);});
+X(1,'waves','Sine stripes',1,{mesh:'quad'},
+"The sine of a growing number repeats forever, so sin(U × 30) makes about 5 stripes. Adding Time inside the sine shifts the wave, so the stripes scroll. Remap converts the −1..1 wave into 0..1 before coloring.",
+["Change the 30 to 80 for thinner stripes.","Add R and G together before the multiply for diagonal stripes."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),m=A('Multiply',{B:30}),t=A('Time'),tm=A('Multiply',{B:3}),ad=A('Add'),sn=A('Sine'),r=A('Remap'),a=A(...Q([0.05,0.05,0.12])),b=A(...Q([1,0.8,0.3])),l=A('Lerp');
+ L(uv,s,'In');L(s,m,'A','R');L(t,tm,'A','Time');L(m,ad,'A');L(tm,ad,'B');L(ad,sn,'In');L(sn,r,'In');L(a,l,'A');L(b,l,'B');L(r,l,'T');L(l,M,'base');N('Adding Time inside the sine scrolls the wave.',ad);});
+
+// ---- 2 Shapes & patterns
+X(2,'rings','Ripple rings',1,{mesh:'quad'},
+"Take a distance field, multiply it so it grows fast, subtract Time, and run it through Sine: you get rings that travel outward. Power sharpens the bright crests so they look like thin ripples.",
+["Change Subtract to Add: the rings travel inward.","Move the Distance center to (0, 0) for ripples from a corner."],
+(A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]}),m=A('Multiply',{B:40}),t=A('Time'),tm=A('Multiply',{B:4}),sb=A('Subtract'),sn=A('Sine'),r=A('Remap'),pw=A('Power',{B:3}),a=A(...Q([0.02,0.08,0.25])),b=A(...Q([0.4,0.95,1])),l=A('Lerp');
+ L(uv,d,'A');L(d,m,'A');L(t,tm,'A','Time');L(m,sb,'A');L(tm,sb,'B');L(sb,sn,'In');L(sn,r,'In');L(r,pw,'A');L(a,l,'A');L(b,l,'B');L(pw,l,'T');L(l,M,'base');N('sin(distance × 40 − time × 4)\n= rings moving outward',sb);N('Power sharpens the bright crests.',pw);});
+X(2,'checker','Checkerboard from math',1,{mesh:'quad'},
+"Floor rounds the tiled UV down, giving every tile a whole-number ID like (2, 5). Adding X and Y and taking modulo 2 alternates 0, 1, 0, 1, which is a checkerboard. Tile IDs from Floor are a key trick for per-tile randomness.",
+["Change Tiling to (8, 1) to see what the Floor IDs look like on one axis.","Replace Modulo with a Simple Noise fed by the Floor output for random tile shades."],
+(A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[8,8]}),f=A('Floor'),s=A('Split'),ad=A('Add'),md=A('Modulo',{B:2});L(t,f,'In');L(f,s,'In');L(s,ad,'A','R');L(s,ad,'B','G');L(ad,md,'A');L(md,M,'base');N('Floor gives each tile a whole-number ID: (0,0), (1,0), (2,0)…',f);N('(x + y) mod 2 alternates 0, 1, 0, 1.',md);});
+X(2,'polar','Polar rays',2,{mesh:'quad'},
+"Polar Coordinates turns UV into (distance from center, angle around it). Running the angle through Sine makes rays, and adding Time spins them. Multiplying by One Minus of the distance fades them toward the edge.",
+["Change the 50.27 to 25.13 for 4 rays instead of 8.","Plug the Polar output straight into Base Color to see the raw coordinates."],
+(A,L,N,M)=>{const p=A('Polar Coordinates'),s=A('Split'),m=A('Multiply',{B:50.265}),t=A('Time'),ad=A('Add'),sn=A('Sine'),r=A('Remap'),om=A('One Minus'),sat=A('Saturate'),mu=A('Multiply'),c=A(...Q([1,0.75,0.3])),mc=A('Multiply');
+ L(p,s,'In');L(s,m,'A','G');L(m,ad,'A');L(t,ad,'B','Time');L(ad,sn,'In');L(sn,r,'In');L(s,om,'In','R');L(om,sat,'In');L(r,mu,'A');L(sat,mu,'B');L(mu,mc,'A');L(c,mc,'B');L(mc,M,'base');
+ N('Polar: R = distance × 2, G = angle (−0.5 … 0.5).',p);N('angle × 2π × 8 → 8 rays',m);});
+X(2,'polygon','Spinning polygon',1,{mesh:'quad'},
+"The Polygon node draws a shape from UVs. To spin it, you don't rotate the shape: you rotate the UVs going into it. That idea, change the coordinates rather than the shape, is one of the most useful in shaders.",
+["Change Sides to 3 or 8.","Set Rotate's Unit to Degrees and feed it Time × 90."],
+(A,L,N,M)=>{const t=A('Time'),ro=A('Rotate'),pg=A('Polygon',{N:5,W:0.7,H:0.7}),a=A(...Q([0.1,0.1,0.15])),b=A(...Q([0.3,0.8,0.5])),l=A('Lerp');L(t,ro,'R','Time');L(ro,pg,'UV');L(a,l,'A');L(b,l,'B');L(pg,l,'T');L(l,M,'base');N('Rotate spins the UVs. The shape just follows them.',ro);});
+X(2,'grid','Glowing grid',2,{mesh:'sphere'},
+"Repeat the UV with Fraction, then measure how far each pixel is from its cell's middle with |x − 0.5|. That's 0 in the middle and 0.5 at the border. Max of the X and Y versions, then Step near 0.5, keeps only the grid lines.",
+["Lower the Step Edge to 0.4 for thicker lines.","Change Tiling to (20, 10)."],
+(A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[10,10]}),f=A('Fraction'),sb=A('Subtract',{B:0.5}),ab=A('Absolute'),s=A('Split'),mx=A('Maximum'),st=A('Step',{Edge:0.44}),a=A(...Q([0.03,0.04,0.12])),b=A(...Q([0.2,0.9,1])),l=A('Lerp');
+ L(t,f,'In');L(f,sb,'A');L(sb,ab,'In');L(ab,s,'In');L(s,mx,'A','R');L(s,mx,'B','G');L(mx,st,'In');L(a,l,'A');L(b,l,'B');L(st,l,'T');L(l,M,'base');N('|fraction − 0.5|: 0 in each cell\'s middle, 0.5 at its border.',ab);N('Max of X and Y, then Step near 0.5: only the borders survive.',st);});
+X(2,'booleans','Shape booleans',1,{mesh:'quad'},
+"Black-and-white masks combine like sets. Maximum is a union (either shape), Multiply is an intersection (both shapes), and Subtract with Saturate cuts one shape out of another. All three are built here; only the union is plugged in.",
+["Drag the Multiply output to Base Color to see the intersection.","Drag the Saturate output to Base Color to see the rectangle minus the circle."],
+(A,L,N,M)=>{const r=A('Rectangle',{W:0.8,H:0.35}),e=A('Ellipse',{W:0.6,H:0.6}),mx=A('Maximum'),mu=A('Multiply'),sb=A('Subtract'),sat=A('Saturate');
+ L(r,mx,'A');L(e,mx,'B');L(r,mu,'A');L(e,mu,'B');L(r,sb,'A');L(e,sb,'B');L(sb,sat,'In');L(mx,M,'base');N('Union: Maximum of two masks.',mx);N('Intersection: Multiply. Try it on Base Color.',mu);N('Subtraction: A − B, kept in 0–1 by Saturate.',sat);});
+X(2,'orb','Breathing glow orb',1,{mesh:'quad'},
+"One Minus of a distance field is bright in the middle and fades outward. Raising it to a power controls the falloff: a high power makes a tight hot core. Here the power is driven by Time so the orb breathes. It goes into Emission so it glows.",
+["Change the Remap Out Min Max to (1, 8).","Change the orb Color."],
+(A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]}),m=A('Multiply',{B:2.2}),om=A('One Minus'),sat=A('Saturate'),t=A('Time'),r=A('Remap',{OM:[2.5,4]}),pw=A('Power'),c=A(...Q([1,0.5,0.15])),mc=A('Multiply'),m2=A('Multiply',{B:1.6});
+ L(uv,d,'A');L(d,m,'A');L(m,om,'In');L(om,sat,'In');L(sat,pw,'A');L(t,r,'In','Sine');L(r,pw,'B');L(pw,mc,'A');L(c,mc,'B');L(mc,m2,'A');L(m2,M,'emi');A.v(M,'base',[0,0,0]);
+ N('1 − distance: bright middle, fading out.',om);N('Power controls the falloff. It breathes with time here.',pw);});
+X(2,'pulse','Pulsing ring outline',2,{mesh:'quad'},
+"|distance − radius| is exactly 0 on the circle and grows on both sides. A narrow Smoothstep on that, flipped with One Minus, keeps a thin band: a ring outline. Animating the radius with Time makes it pulse.",
+["Raise Smoothstep's Edge2 to 0.08 for a thick, soft ring.","Make two rings by duplicating the chain with a different radius and Maximum-ing them."],
+(A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]}),t=A('Time'),r=A('Remap',{OM:[0.15,0.38]}),sb=A('Subtract'),ab=A('Absolute'),ss=A('Smoothstep',{E1:0,E2:0.025}),om=A('One Minus'),c=A(...Q([0.3,1,0.6])),mc=A('Multiply');
+ L(uv,d,'A');L(t,r,'In','Sine');L(d,sb,'A');L(r,sb,'B');L(sb,ab,'In');L(ab,ss,'In');L(ss,om,'In');L(om,mc,'A');L(c,mc,'B');L(mc,M,'emi');A.v(M,'base',[0,0,0]);
+ N('|distance − radius| is 0 exactly on the circle line.',ab);N('Keep only values near 0 → a thin ring.',om);});
+X(2,'metaballs','Two moving circles',2,{mesh:'quad'},
+"Each circle's center is a Vector 2 that slides left and right with Sine Time. The Minimum of two distance fields is the distance to whichever circle is closer, so thresholding it draws both. This is the start of signed distance field (SDF) modelling.",
+["Replace Minimum with Multiply and lower the Smoothstep edges to about 0.02 and 0.025: the circles melt together like metaballs.","Change one Multiply from −0.22 to 0.22 so they move together."],
+(A,L,N,M)=>{const t=A('Time'),m1=A('Multiply',{B:0.22}),a1=A('Add',{B:0.5}),v1=A('Vector 2',{Y:0.5}),m2=A('Multiply',{B:-0.22}),a2=A('Add',{B:0.5}),v2=A('Vector 2',{Y:0.5}),uv=A('UV'),d1=A('Distance'),d2=A('Distance'),mn=A('Minimum'),ss=A('Smoothstep',{E1:0.16,E2:0.175}),om=A('One Minus'),a=A(...Q([0.08,0.05,0.15])),b=A(...Q([1,0.4,0.6])),l=A('Lerp');
+ L(t,m1,'A','Sine');L(m1,a1,'A');L(a1,v1,'X');L(t,m2,'A','Sine');L(m2,a2,'A');L(a2,v2,'X');L(uv,d1,'A');L(v1,d1,'B');L(uv,d2,'A');L(v2,d2,'B');L(d1,mn,'A');L(d2,mn,'B');L(mn,ss,'In');L(ss,om,'In');L(a,l,'A');L(b,l,'B');L(om,l,'T');L(l,M,'base');
+ N('Moving center: 0.5 + sin(time) × 0.22',v1);N('Minimum of two distance fields = union of two circles.',mn);});
+X(2,'stars','Twinkling starfield',2,{mesh:'quad'},
+"Voronoi scatters random points; its Out is the distance to the nearest one. (1 − distance) raised to a high power leaves just a tiny dot at each point. The Cells output is a random number per cell, used to give every star its own twinkle timing.",
+["Raise Cell Density to 50 for more stars.","Lower the Power to 8 for big fuzzy stars."],
+(A,L,N,M)=>{const v=A('Voronoi',{CD:25,AO:4}),om=A('One Minus'),pw=A('Power',{B:22}),t=A('Time'),m=A('Multiply',{B:20}),tm=A('Multiply',{B:3}),ad=A('Add'),sn=A('Sine'),r=A('Remap',{OM:[0.15,1]}),mu=A('Multiply'),m2=A('Multiply',{B:2});
+ L(v,om,'In','Out');L(om,pw,'A');L(v,m,'A','Cells');L(t,tm,'A','Time');L(m,ad,'A');L(tm,ad,'B');L(ad,sn,'In');L(sn,r,'In');L(pw,mu,'A');L(r,mu,'B');L(mu,m2,'A');L(m2,M,'emi');A.v(M,'base',[0,0,0]);
+ N('(1 − distance)^22 leaves a tiny dot at each random point.',pw);N('Cells = a random number per star → its own twinkle phase.',m);});
+
+// ---- 3 Noise
+X(3,'noise','Three kinds of noise',1,{mesh:'quad'},
+"Noise is controlled randomness: it looks random but is smooth and repeatable. Gradient noise (Perlin-style) makes soft hills, Simple noise (value noise) is blockier, and Voronoi makes cells. All three are here; only Gradient Noise is plugged in.",
+["Drag Simple Noise's Out to Base Color to compare.","Try Voronoi's Out and then its Cells output."],
+(A,L,N,M)=>{const g=A('Gradient Noise',{Scale:8}),s=A('Simple Noise',{Scale:40}),v=A('Voronoi',{CD:6});L(g,M,'base');N('Gradient noise: smooth hills and valleys.',g);N('Simple (value) noise: blockier. Drag its Out to Base Color.',s);N('Voronoi: distance to random points → cells.',v);});
+X(3,'fbm','Fractal noise (fBm)',2,{mesh:'quad'},
+"One layer of noise looks blobby. Real-world detail stacks layers (octaves): each one doubles the detail and halves the strength. Adding four octaves of Gradient Noise gives fractal Brownian motion, the base of clouds, terrain and smoke.",
+["Unplug the smallest octave to see how much detail it adds.","Change the weights to 0.5, 0.5, 0.5, 0.5 and the Divide to 2 for rougher noise."],
+(A,L,N,M)=>{const sc=[4,8,16,32],w=[0.5,0.25,0.125,0.0625],g=[],m=[];for(let k=0;k<4;k++){g[k]=A('Gradient Noise',{Scale:sc[k]});m[k]=A('Multiply',{B:w[k]});L(g[k],m[k],'A');}
+ const a1=A('Add'),a2=A('Add'),a3=A('Add'),d=A('Divide',{B:0.9375});L(m[0],a1,'A');L(m[1],a1,'B');L(m[2],a2,'A');L(m[3],a2,'B');L(a1,a3,'A');L(a2,a3,'B');L(a3,d,'A');L(d,M,'base');
+ N('Octave 1: big shapes, strongest weight.',g[0]);N('Octave 4: fine detail, weakest weight.',g[3]);N('Sum of all octaves = fractal noise.',a3);});
+X(3,'clouds','Drifting clouds',2,{mesh:'quad'},
+"Two octaves of noise make a cloudy value. Offsetting the UV with Time slides the noise like wind. Smoothstep cuts it into puffy shapes with soft edges, and Lerp colors them sky blue and white.",
+["Widen the Smoothstep (Edge1 0.4) for overcast weather.","Speed up the wind by changing the 0.03 to 0.1."],
+(A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:0.03}),v=A('Vector 2'),to=A('Tiling And Offset'),g1=A('Gradient Noise',{Scale:5}),g2=A('Gradient Noise',{Scale:13}),m=A('Multiply',{B:0.5}),ad=A('Add'),ss=A('Smoothstep',{E1:0.6,E2:1.05}),sky=A(...Q([0.25,0.55,0.95])),wh=A(...Q([1,1,1])),l=A('Lerp');
+ L(t,tm,'A','Time');L(tm,v,'X');L(v,to,'Offset');L(to,g1,'UV');L(to,g2,'UV');L(g2,m,'A');L(g1,ad,'A');L(m,ad,'B');L(ad,ss,'In');L(sky,l,'A');L(wh,l,'B');L(ss,l,'T');L(l,M,'base');
+ N('Offsetting UV by Time slides the noise = wind.',to);N('Smoothstep cuts the noise into puffy shapes.',ss);});
+X(3,'marble','Marble',2,{mesh:'sphere',lit:'lit'},
+"Start with straight stripes, sin(U × 10). Then add noise inside the sine, which bends the stripes into veins. Raising the result to a power makes the veins thin. Bending a regular pattern with noise is how most natural materials are faked.",
+["Set the noise multiplier from 7 to 0: the veins go straight.","Raise it to 15 for wild, swirly marble."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),m=A('Multiply',{B:10}),g1=A('Gradient Noise',{Scale:5}),g2=A('Gradient Noise',{Scale:11}),m2=A('Multiply',{B:0.5}),ad=A('Add'),m3=A('Multiply',{B:7}),a2=A('Add'),sn=A('Sine'),r=A('Remap'),pw=A('Power',{B:6}),c1=A(...Q([0.95,0.94,0.9])),c2=A(...Q([0.25,0.27,0.32])),l=A('Lerp');
+ L(uv,s,'In');L(s,m,'A','R');L(g2,m2,'A');L(g1,ad,'A');L(m2,ad,'B');L(ad,m3,'A');L(m,a2,'A');L(m3,a2,'B');L(a2,sn,'In');L(sn,r,'In');L(r,pw,'A');L(c1,l,'A');L(c2,l,'B');L(pw,l,'T');L(l,M,'base');
+ N('Straight stripes: U × 10 …',m);N('… bent by noise added inside the sine. That bend makes it marble.',a2);});
+X(3,'wood','Wood grain',2,{mesh:'quad'},
+"Wood is rings around a trunk. Distance from a point below the image gives curved rings, multiplying and taking Fraction repeats them, and a little noise added first wobbles them like real grain.",
+["Set the noise Multiply to 0 to see perfect rings.","Move the Distance point to (0.5, 0.5) for a cross-cut log."],
+(A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,-0.4]}),g=A('Gradient Noise',{Scale:3}),mg=A('Multiply',{B:0.12}),ad=A('Add'),m=A('Multiply',{B:22}),f=A('Fraction'),c1=A(...Q([0.78,0.52,0.3])),c2=A(...Q([0.42,0.22,0.1])),l=A('Lerp');
+ L(uv,d,'A');L(g,mg,'A');L(d,ad,'A');L(mg,ad,'B');L(ad,m,'A');L(m,f,'In');L(c1,l,'A');L(c2,l,'B');L(f,l,'T');L(l,M,'base');
+ N('Distance from a point below the image = growth rings.',d);N('Fraction repeats each ring.',f);});
+X(3,'warp','Domain warping',3,{mesh:'quad'},
+"The first noise isn't shown directly. It's added to the UV, which pushes around where the second noise is read. That's domain warping, and it makes liquid, smoky, marbled shapes that regular noise can't.",
+["Change the warp strength (0.5) to 0 and then to 1.5.","Plug the first noise into Base Color to see the warp itself."],
+(A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:0.08}),v=A('Vector 2'),to=A('Tiling And Offset'),g1=A('Gradient Noise',{Scale:3}),m=A('Multiply',{B:0.5}),uv=A('UV'),ad=A('Add'),g2=A('Gradient Noise',{Scale:5}),c1=A(...Q([0.15,0.05,0.35])),c2=A(...Q([1,0.55,0.2])),l=A('Lerp');
+ L(t,tm,'A','Time');L(tm,v,'X');L(tm,v,'Y');L(v,to,'Offset');L(to,g1,'UV');L(g1,m,'A');L(uv,ad,'A');L(m,ad,'B');L(ad,g2,'UV');L(c1,l,'A');L(c2,l,'B');L(g2,l,'T');L(l,M,'base');
+ N('Noise #1 isn\'t shown…',g1);N('…it\'s added to UV, moving where noise #2 is read.',ad);});
+X(3,'glass','Stained glass',2,{mesh:'quad'},
+"Voronoi's Cells output gives each cell its own random number. Multiplying it by 360 and feeding that into Hue gives every piece a random color. Darkening by the distance output gives each piece a glassy center.",
+["Raise Cell Density to 12.","Unplug the Time wire to stop the cells moving."],
+(A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:1.5}),v=A('Voronoi',{CD:6}),m=A('Multiply',{B:360}),c=A(...Q([1,0.2,0.2])),h=A('Hue'),om=A('One Minus'),pw=A('Power',{B:2}),mu=A('Multiply');
+ L(t,tm,'A','Time');L(tm,v,'AO');L(v,m,'A','Cells');L(c,h,'In');L(m,h,'O');L(v,om,'In','Out');L(om,pw,'A');L(h,mu,'A');L(pw,mu,'B');L(mu,M,'base');
+ N('Cells (0–1 per cell) × 360 = a random hue per piece.',m);N('Angle Offset driven by Time makes the points wander.',v);});
+X(3,'terrain','Planet terrain',2,{mesh:'sphere',lit:'lit'},
+"One noise value is treated as height. Chained Lerps, each switched on by its own narrow Smoothstep, turn height into bands: water, sand, grass, snow. This is a gradient map, and it works for any 0–1 value.",
+["Move the snow Smoothstep edges down to 0.6 for an ice age.","Raise both noise Scales for smaller continents."],
+(A,L,N,M)=>{const g1=A('Gradient Noise',{Scale:4}),g2=A('Gradient Noise',{Scale:9}),m=A('Multiply',{B:0.5}),ad=A('Add'),d=A('Divide',{B:1.5}),s1=A('Smoothstep',{E1:0.42,E2:0.46}),s2=A('Smoothstep',{E1:0.5,E2:0.56}),s3=A('Smoothstep',{E1:0.68,E2:0.72}),
+ w=A(...Q([0.1,0.3,0.7])),sd=A(...Q([0.9,0.8,0.55])),gr=A(...Q([0.25,0.6,0.25])),sn=A(...Q([0.95,0.95,1])),l1=A('Lerp'),l2=A('Lerp'),l3=A('Lerp');
+ L(g2,m,'A');L(g1,ad,'A');L(m,ad,'B');L(ad,d,'A');L(d,s1,'In');L(d,s2,'In');L(d,s3,'In');L(w,l1,'A');L(sd,l1,'B');L(s1,l1,'T');L(l1,l2,'A');L(gr,l2,'B');L(s2,l2,'T');L(l2,l3,'A');L(sn,l3,'B');L(s3,l3,'T');L(l3,M,'base');
+ N('One noise value = height.',d);N('Each Lerp adds one band, switched on by its Smoothstep.',l3);});
+X(3,'pixel','Pixelate',1,{mesh:'quad'},
+"UV × 24, Floor, then ÷ 24 snaps every UV to a 24 × 24 grid, so everything after it becomes chunky pixels. Posterize then limits brightness to 4 levels for a retro palette.",
+["Change both 24s to 64.","Pixelate a texture: plug the Divide output into a Sample Texture 2D UV."],
+(A,L,N,M)=>{const uv=A('UV'),m=A('Multiply',{B:24}),f=A('Floor'),dv=A('Divide',{B:24}),g=A('Gradient Noise',{Scale:5}),p=A('Posterize',{Steps:4}),c1=A(...Q([0.1,0.2,0.15])),c2=A(...Q([0.6,0.9,0.4])),l=A('Lerp');
+ L(uv,m,'A');L(m,f,'In');L(f,dv,'A');L(dv,g,'UV');L(g,p,'In');L(c1,l,'A');L(c2,l,'B');L(p,l,'T');L(l,M,'base');
+ N('UV × 24 → Floor → ÷ 24 snaps UV to a grid.',dv);N('Posterize: only 4 brightness levels.',p);});
+
+// ---- 4 UV tricks
+X(4,'scroll','Scrolling texture',1,{mesh:'sphere',lit:'lit'},
+"A Vector 2 built from Time feeds Tiling And Offset's Offset, so the UVs slide every frame and the texture scrolls. This is how conveyor belts, rivers and moving clouds are usually done.",
+["Plug the time value into Y instead of X.","Switch the texture in the Sample Texture 2D node, or upload your own image."],
+(A,L,N,M)=>{const t=A('Time'),mu=A('Multiply',{B:0.15}),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[3,3]}),tx=A('Sample Texture 2D',{},{tex:'grid'});L(t,mu,'A','Time');L(mu,v,'X');L(v,to,'Offset');L(to,tx,'UV');L(tx,M,'base','RGBA');N('Offset grows with time → the texture slides.',v);});
+X(4,'ripple','Ripple distortion',2,{mesh:'quad'},
+"A sine wave of the distance from the center is added to UV in tiny amounts. The texture is then read from slightly wrong places, which looks like refraction through water. Distorting UVs is the basis of heat haze, glass and water.",
+["Raise the strength (0.012) to 0.05.","Swap the texture to Bricks."],
+(A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]}),m=A('Multiply',{B:40}),t=A('Time'),tm=A('Multiply',{B:5}),sb=A('Subtract'),sn=A('Sine'),m2=A('Multiply',{B:0.012}),ad=A('Add'),tx=A('Sample Texture 2D',{},{tex:'grid'});
+ L(uv,d,'A');L(d,m,'A');L(t,tm,'A','Time');L(m,sb,'A');L(tm,sb,'B');L(sb,sn,'In');L(sn,m2,'A');L(uv,ad,'A');L(m2,ad,'B');L(ad,tx,'UV');L(tx,M,'base','RGBA');
+ N('A wave of the distance…',sn);N('…added to UV in tiny amounts = refraction.',ad);});
+X(4,'haze','Heat haze',2,{mesh:'quad'},
+"Noise scrolling upward is shifted to be centered on 0 (subtract 0.5), so it pushes UVs both ways, then scaled down and added to UV. The texture shimmers like air above a hot road.",
+["Raise the 0.06 to 0.2 for a strong wobble.","Remove the Subtract and see the image drift to one side."],
+(A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:-0.4}),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[2,2]}),g=A('Gradient Noise',{Scale:6}),sb=A('Subtract',{B:0.5}),m=A('Multiply',{B:0.06}),uv=A('UV'),ad=A('Add'),tx=A('Sample Texture 2D',{},{tex:'bricks'});
+ L(t,tm,'A','Time');L(tm,v,'Y');L(v,to,'Offset');L(to,g,'UV');L(g,sb,'A');L(sb,m,'A');L(uv,ad,'A');L(m,ad,'B');L(ad,tx,'UV');L(tx,M,'base','RGBA');
+ N('Noise centered on 0 pushes UVs both ways.',sb);});
+X(4,'kaleido','Kaleidoscope',3,{mesh:'quad'},
+"Polar coordinates give an angle. Angle × 6, Fraction, then |x − 0.5| folds the circle into 12 mirrored slices. Combine builds a new UV out of (folded angle, radius), and anything sampled with it becomes symmetrical.",
+["Change the 6 to 3 or 10.","Replace the Gradient Noise with a Sample Texture 2D."],
+(A,L,N,M)=>{const p=A('Polar Coordinates'),s=A('Split'),m=A('Multiply',{B:6}),f=A('Fraction'),sb=A('Subtract',{B:0.5}),ab=A('Absolute'),c=A('Combine'),t=A('Time'),tm=A('Multiply',{B:0.15}),ad=A('Add'),g=A('Gradient Noise',{Scale:4}),mh=A('Multiply',{B:360}),col=A(...Q([0.2,0.9,0.8])),h=A('Hue');
+ L(p,s,'In');L(s,m,'A','G');L(m,f,'In');L(f,sb,'A');L(sb,ab,'In');L(ab,c,'R');L(s,c,'G','R');L(t,tm,'A','Time');L(c,ad,'A','RG');L(tm,ad,'B');L(ad,g,'UV');L(g,mh,'A');L(col,h,'In');L(mh,h,'O');L(h,M,'base');
+ N('Angle × 6 → Fraction → |x − 0.5| folds the circle into mirrored slices.',ab);N('A new UV: (folded angle, radius).',c);});
+X(4,'swirl','Voronoi swirl',2,{mesh:'quad'},
+"Rotate spins the UVs over time, Twirl twists them more toward the middle, and Voronoi is drawn with the result. Each cell is colored by Lerping two colors with its random Cells value. Stacking UV operations like this is very common.",
+["Set Twirl Strength to 0 to see the rotation alone.","Swap Voronoi for Gradient Noise."],
+(A,L,N,M)=>{const t=A('Time'),mu=A('Multiply',{B:0.4}),ro=A('Rotate'),tw=A('Twirl',{S:8}),vo=A('Voronoi',{CD:6}),om=A('One Minus'),ca=A(...Q([0.95,0.3,0.55])),cb=A(...Q([0.15,0.35,0.95])),le=A('Lerp'),mm=A('Multiply');
+ L(t,mu,'A','Time');L(mu,ro,'R');L(ro,tw,'UV');L(tw,vo,'UV');L(vo,om,'In');L(ca,le,'A');L(cb,le,'B');L(vo,le,'T','Cells');L(le,mm,'A');L(om,mm,'B');L(mm,M,'base');
+ N('UV → Rotate → Twirl → Voronoi: each step bends the coordinates.',tw);});
+X(4,'portal','Swirling portal',3,{mesh:'quad'},
+"Twirl followed by Polar Coordinates lays noise out in spirals instead of a grid. Scrolling the polar UV with Time makes it flow inward. Two distance masks give a soft disc and a bright core. Look for the seam at the bottom: that's where the angle jumps from −0.5 to 0.5.",
+["Change Twirl Strength to −8 to spin the other way.","Hide the seam with a Voronoi or use Tiling of exactly 1 on the angle and a periodic pattern."],
+(A,L,N,M)=>{const uv=A('UV'),tw=A('Twirl',{S:8}),p=A('Polar Coordinates'),t=A('Time'),tm=A('Multiply',{B:-0.6}),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[3,2]}),g=A('Gradient Noise',{Scale:4}),d=A('Distance',{B:[0.5,0.5]}),ss=A('Smoothstep',{E1:0.3,E2:0.48}),om=A('One Minus'),c=A(...Q([0.6,0.2,1])),m1=A('Multiply'),m2=A('Multiply'),s2=A('Smoothstep',{E1:0,E2:0.12}),om2=A('One Minus'),ad=A('Add');
+ L(tw,p,'UV');L(t,tm,'A','Time');L(tm,v,'X');L(p,to,'UV');L(v,to,'Offset');L(to,g,'UV');L(uv,d,'A');L(d,ss,'In');L(ss,om,'In');L(g,m1,'A');L(c,m1,'B');L(m1,m2,'A');L(om,m2,'B');L(d,s2,'In');L(s2,om2,'In');L(m2,ad,'A');L(om2,ad,'B');L(ad,M,'emi');A.v(M,'base',[0,0,0]);
+ N('Twirl → Polar: noise laid out in spirals.',p);N('Spot the seam at the bottom: the angle wraps there.',g);});
+
+// ---- 5 Game effects
+X(5,'dissolve','Dissolve',2,{mesh:'sphere',lit:'lit',clip:true},
+"Noise is compared against a threshold that moves with time. Where noise is below it, Alpha is 0 and Alpha Clipping throws the pixel away. A second Step slightly higher gives a thin band at the edge, which is colored orange and sent to Emission so it glows.",
+["Change Simple Noise Scale to 10 for big chunks.","Replace Simple Noise with Voronoi Out for a cellular dissolve."],
+(A,L,N,M)=>{const nz=A('Simple Noise',{Scale:40}),tm=A('Time'),rm=A('Remap',{OM:[0.1,0.65]}),s1=A('Step'),ad=A('Add',{B:0.06}),s2=A('Step'),sb=A('Subtract'),ce=A(...Q([1,0.45,0.1])),mu=A('Multiply'),cb=A(...Q([0.25,0.55,0.95]));
+ L(tm,rm,'In','Sine');L(rm,s1,'Edge');L(nz,s1,'In');L(rm,ad,'A');L(ad,s2,'Edge');L(nz,s2,'In');L(s1,sb,'A');L(s2,sb,'B');L(sb,mu,'A');L(ce,mu,'B');L(cb,M,'base');L(mu,M,'emi');L(s1,M,'alpha');
+ N('Noise below the threshold → Alpha 0 → clipped away.',s1);N('Two Steps a little apart: the difference is a thin glowing edge.',sb);});
+X(5,'burn','Directional burn',2,{mesh:'sphere',lit:'lit',clip:true},
+"Same idea as Dissolve, but the value being tested is height (V) plus a little noise, so the object burns away from bottom to top with a ragged edge. Fraction of Time loops the burn every 4 seconds.",
+["Use 1 − V (One Minus) to burn from the top.","Raise the noise Multiply to 0.6 for a messier edge."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),nz=A('Simple Noise',{Scale:20}),m=A('Multiply',{B:0.25}),ad=A('Add'),t=A('Time'),tm=A('Multiply',{B:0.25}),f=A('Fraction'),r=A('Remap',{IM:[0,1],OM:[-0.05,1.2]}),st=A('Step'),a2=A('Add',{B:0.05}),st2=A('Step'),sb=A('Subtract'),c=A(...Q([1,0.35,0.05])),mu=A('Multiply'),bc=A(...Q([0.55,0.6,0.65]));
+ L(uv,s,'In');L(nz,m,'A');L(s,ad,'A','G');L(m,ad,'B');L(t,tm,'A','Time');L(tm,f,'In');L(f,r,'In');L(r,st,'Edge');L(ad,st,'In');L(r,a2,'A');L(a2,st2,'Edge');L(ad,st2,'In');L(st,sb,'A');L(st2,sb,'B');L(sb,mu,'A');L(c,mu,'B');L(bc,M,'base');L(mu,M,'emi');L(st,M,'alpha');
+ N('Height (V) + a little noise: burns bottom-to-top with a ragged edge.',ad);N('Fraction(time × 0.25) loops every 4 s.',f);});
+X(5,'cutout','Alpha clip cutout',1,{mesh:'sphere',lit:'lit',clip:true},
+"Alpha Clipping discards every pixel whose Alpha is below the Alpha Clip Threshold. Here Alpha is a repeating diagonal ramp, and the threshold moves with Time, so the stripes grow and shrink. Clipping is cheap and is used for leaves, fences and grates.",
+["Turn Alpha Clipping off in Graph Settings to see the raw ramp shading.","Use Polar Coordinates instead of UV for radial cut-outs."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),ad=A('Add'),m=A('Multiply',{B:8}),f=A('Fraction'),t=A('Time'),r=A('Remap',{OM:[0.1,0.9]}),c=A(...Q([0.2,0.7,0.65]));
+ L(uv,s,'In');L(s,ad,'A','R');L(s,ad,'B','G');L(ad,m,'A');L(m,f,'In');L(t,r,'In','Sine');L(c,M,'base');L(f,M,'alpha');L(r,M,'clip');
+ N('Diagonal ramps repeating 8 times = Alpha.',f);N('Animated threshold: Alpha below it is discarded.',r);});
+X(5,'holo','Hologram',2,{mesh:'sphere',surface:'transparent'},
+"Fresnel makes the silhouette glow. World Position's height × 40 through Fraction and Step makes scanlines, scrolled by Time. Rim plus lines drive both the cyan Emission and the Alpha of a transparent surface.",
+["Use Screen Position instead of Position so the lines stay fixed on screen.","Set Fresnel Power to 1 for a fuller glow."],
+(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:3}),po=A('Position'),spl=A('Split'),m1=A('Multiply',{B:40}),tm=A('Time'),m2=A('Multiply',{B:2}),a1=A('Add'),fx=A('Fraction'),stp=A('Step',{Edge:0.5}),m3=A('Multiply',{B:0.35}),a2=A('Add'),cc=A(...Q([0.2,0.85,1])),m4=A('Multiply');
+ L(po,spl,'In');L(spl,m1,'A','G');L(tm,m2,'A','Time');L(m1,a1,'A');L(m2,a1,'B');L(a1,fx,'In');L(fx,stp,'In');L(stp,m3,'A');L(fr,a2,'A');L(m3,a2,'B');L(a2,m4,'A');L(cc,m4,'B');L(m4,M,'emi');L(a2,M,'alpha');A.v(M,'base',[0,0,0]);
+ N('World height × 40 → Fraction → Step = scanlines.',stp);N('Rim + lines drive both glow and transparency.',a2);});
+X(5,'shield','Force field',3,{mesh:'sphere',surface:'transparent'},
+"A transparent shield: Fresnel lights the edges, and drifting Voronoi cubed lights up near the cell borders like energy panels. Their sum drives both Emission and Alpha, so the bright parts are also the most opaque.",
+["Raise Cell Density to 8 for smaller panels.","Multiply the result by a Sine Time remap to make the shield flicker."],
+(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:2.5}),t=A('Time'),tm=A('Multiply',{B:0.08}),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[3,3]}),vo=A('Voronoi',{CD:4}),pw=A('Power',{B:3}),m=A('Multiply',{B:1.5}),ad=A('Add'),c=A(...Q([0.3,0.7,1])),mu=A('Multiply');
+ L(t,tm,'A','Time');L(tm,v,'X');L(tm,v,'Y');L(v,to,'Offset');L(to,vo,'UV');L(t,vo,'AO','Time');L(vo,pw,'A','Out');L(pw,m,'A');L(fr,ad,'A');L(m,ad,'B');L(ad,mu,'A');L(c,mu,'B');L(mu,M,'emi');L(ad,M,'alpha');A.v(M,'base',[0,0,0]);
+ N('Voronoi distance cubed: bright only near cell borders.',pw);N('Rim + cells → glow and alpha.',ad);});
+X(5,'lava','Lava',3,{mesh:'sphere',lit:'lit'},
+"Slow domain-warped noise gives swirling molten shapes. Smoothstep picks out the hot areas. Those are colored orange and also sent to Emission, so they glow even on the dark side while the crust stays dark.",
+["Change Smoothstep Edge1 to 0.3 for more lava, less crust.","Speed the motion up by changing 0.04 to 0.15."],
+(A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:0.04}),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[3,3]}),g1=A('Gradient Noise',{Scale:2}),m=A('Multiply',{B:0.6}),ad=A('Add'),g2=A('Gradient Noise',{Scale:3}),ss=A('Smoothstep',{E1:0.45,E2:0.75}),c1=A(...Q([0.08,0.02,0.02])),c2=A(...Q([1,0.45,0.05])),l=A('Lerp'),mu=A('Multiply'),m2=A('Multiply',{B:2});
+ L(t,tm,'A','Time');L(tm,v,'X');L(tm,v,'Y');L(v,to,'Offset');L(to,g1,'UV');L(g1,m,'A');L(to,ad,'A');L(m,ad,'B');L(ad,g2,'UV');L(g2,ss,'In');L(c1,l,'A');L(c2,l,'B');L(ss,l,'T');L(l,mu,'A');L(ss,mu,'B');L(mu,m2,'A');L(l,M,'base');L(m2,M,'emi');
+ N('Domain warping: slow swirling motion.',ad);N('Hot parts are colored and emissive, so they glow.',m2);});
+X(5,'caustics','Water caustics',3,{mesh:'quad'},
+"Two Voronoi layers drift in different directions with different cell sizes. Taking the Minimum of their distances and raising it to a power gives the thin, shifting web of light you see on the bottom of a pool.",
+["Change the Power from 5 to 2 for softer, wider light.","Use the result as Emission on a Lit sphere."],
+(A,L,N,M)=>{const t=A('Time'),t1=A('Multiply',{B:0.05}),v1=A('Vector 2'),to1=A('Tiling And Offset'),vo1=A('Voronoi',{CD:5}),t2=A('Multiply',{B:-0.04}),v2=A('Vector 2'),to2=A('Tiling And Offset'),t3=A('Multiply',{B:1.3}),vo2=A('Voronoi',{CD:7}),mn=A('Minimum'),pw=A('Power',{B:5}),m=A('Multiply',{B:9}),sat=A('Saturate'),dp=A(...Q([0.02,0.25,0.45])),lt=A(...Q([0.7,1,1])),l=A('Lerp');
+ L(t,t1,'A','Time');L(t1,v1,'X');L(t1,v1,'Y');L(v1,to1,'Offset');L(to1,vo1,'UV');L(t,vo1,'AO','Time');L(t,t2,'A','Time');L(t2,v2,'X');L(v2,to2,'Offset');L(to2,vo2,'UV');L(t,t3,'A','Time');L(t3,vo2,'AO');L(vo1,mn,'A','Out');L(vo2,mn,'B','Out');L(mn,pw,'A');L(pw,m,'A');L(m,sat,'In');L(dp,l,'A');L(lt,l,'B');L(sat,l,'T');L(l,M,'base');
+ N('Two Voronoi layers drifting apart.',mn);N('Min, then a power → a thin web of light.',pw);});
+X(5,'fire','Stylized fire',3,{mesh:'quad'},
+"Noise scrolls upward. It's weakened toward the sides (1 − |U − 0.5| × 2.2) and toward the top (− V × 1.3), which shapes it into a flame. Two Smoothsteps then make the outline and the hot yellow core.",
+["Change the vertical Multiply (1.3) to 0.8 for taller flames.","Change Tiling to (6, 4) for busier fire."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),t=A('Time'),tm=A('Multiply',{B:-1.2}),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[3,2]}),g1=A('Gradient Noise',{Scale:4}),g2=A('Gradient Noise',{Scale:9}),m2=A('Multiply',{B:0.5}),ns=A('Add'),sb=A('Subtract',{B:0.5}),ab=A('Absolute'),m3=A('Multiply',{B:2.2}),om=A('One Minus'),mu=A('Multiply'),mg=A('Multiply',{B:1.3}),fl=A('Subtract'),a=A('Smoothstep',{E1:0.05,E2:0.2}),h=A('Smoothstep',{E1:0.25,E2:0.7}),red=A(...Q([0.9,0.15,0.02])),yel=A(...Q([1,0.85,0.3])),l=A('Lerp'),e=A('Multiply');
+ L(uv,s,'In');L(t,tm,'A','Time');L(tm,v,'Y');L(v,to,'Offset');L(to,g1,'UV');L(to,g2,'UV');L(g2,m2,'A');L(g1,ns,'A');L(m2,ns,'B');L(s,sb,'A','R');L(sb,ab,'In');L(ab,m3,'A');L(m3,om,'In');L(ns,mu,'A');L(om,mu,'B');L(s,mg,'A','G');L(mu,fl,'A');L(mg,fl,'B');L(fl,a,'In');L(fl,h,'In');L(red,l,'A');L(yel,l,'B');L(h,l,'T');L(l,e,'A');L(a,e,'B');L(e,M,'emi');A.v(M,'base',[0,0,0]);
+ N('Noise scrolling upward.',ns);N('Weaker toward the sides and the top → a flame shape.',fl);N('Outline mask × colored core.',e);});
+X(5,'crt','CRT screen',2,{mesh:'quad'},
+"Screen Position is where the pixel is on screen, not on the object, so the scanlines stay put even if the object moves. A sine of it darkens every other line. One Minus of the distance from the center darkens the corners: a vignette.",
+["Change 300 to 150 for chunkier scanlines.","Swap the texture to Cloud Noise."],
+(A,L,N,M)=>{const tx=A('Sample Texture 2D',{},{tex:'grid'}),sp=A('Screen Position'),s=A('Split'),m=A('Multiply',{B:300}),sn=A('Sine'),r=A('Remap',{OM:[0.55,1]}),mu=A('Multiply'),uv=A('UV'),d=A('Distance',{B:[0.5,0.5]}),m2=A('Multiply',{B:1.3}),om=A('One Minus'),sat=A('Saturate'),pw=A('Power',{B:0.6}),mu2=A('Multiply');
+ L(sp,s,'In');L(s,m,'A','G');L(m,sn,'In');L(sn,r,'In');L(tx,mu,'A','RGBA');L(r,mu,'B');L(uv,d,'A');L(d,m2,'A');L(m2,om,'In');L(om,sat,'In');L(sat,pw,'A');L(mu,mu2,'A');L(pw,mu2,'B');L(mu2,M,'base');
+ N('Screen Position: stays fixed on screen.',sp);N('Darker toward the corners = vignette.',pw);});
+X(5,'rainbow','Rainbow hue cycle',1,{mesh:'quad'},
+"Hue rotates a color around the color wheel by an angle in degrees. Feeding it (U + Time) × 360, wrapped by Fraction, sweeps a full rainbow across the surface and scrolls it.",
+["Add G to the U before Fraction for a diagonal rainbow.","Use Distance from the center instead of U for rainbow rings."],
+(A,L,N,M)=>{const uv=A('UV'),s=A('Split'),t=A('Time'),tm=A('Multiply',{B:0.2}),ad=A('Add'),f=A('Fraction'),m=A('Multiply',{B:360}),c=A(...Q([1,0.15,0.15])),h=A('Hue');
+ L(uv,s,'In');L(t,tm,'A','Time');L(s,ad,'A','R');L(tm,ad,'B');L(ad,f,'In');L(f,m,'A');L(c,h,'In');L(m,h,'O');L(h,M,'base');N('Hue offset 0–360° rotates around the color wheel.',h);});
+
+// ---- 6 Lighting & 3D
+X(6,'normals','Seeing normals',1,{mesh:'sphere'},
+"A normal is the direction a surface faces. Normal Vector gives it as X, Y, Z from −1 to 1; multiplying by 0.5 and adding 0.5 maps it to 0–1 so it can be shown as color: red faces right, green faces up, blue faces you.",
+["Plug Normal Vector directly into Base Color: negative values show as black.","Split it and look at only G: that's how 'up-facing' masks (snow on top) start."],
+(A,L,N,M)=>{const nv=A('Normal Vector'),m=A('Multiply',{B:0.5}),ad=A('Add',{B:0.5});L(nv,m,'A');L(m,ad,'A');L(ad,M,'base');N('Normals: X right, Y up, Z toward you, each −1 … 1.',nv);N('× 0.5 + 0.5 maps −1…1 to 0…1 for display.',ad);});
+X(6,'toon','Toon shading',2,{mesh:'sphere'},
+"Dot(normal, light direction) is classic diffuse lighting: 1 where the surface faces the light, 0 at 90°. Posterize snaps that into 3 bands for a cartoon look. A Fresnel with a Step adds a hard rim. The material is Unlit because the graph does its own lighting.",
+["Change Posterize Steps to 2 or 5.","Edit the Vector 3 to move the light."],
+(A,L,N,M)=>{const nv=A('Normal Vector'),ld=A('Vector 3',{X:-0.5,Y:0.7,Z:0.6}),nz=A('Normalize'),dt=A('Dot Product'),sat=A('Saturate'),p=A('Posterize',{Steps:3}),r=A('Remap',{IM:[0,1],OM:[0.25,1]}),c=A(...Q([1,0.55,0.3])),mu=A('Multiply'),fr=A('Fresnel Effect',{P:4}),st=A('Step',{Edge:0.5}),m2=A('Multiply',{B:0.7});
+ L(ld,nz,'In');L(nv,dt,'A');L(nz,dt,'B');L(dt,sat,'In');L(sat,p,'In');L(p,r,'In');L(r,mu,'A');L(c,mu,'B');L(mu,M,'base');L(fr,st,'In');L(st,m2,'A');L(m2,M,'emi');
+ N('Dot(normal, light) = diffuse lighting.',dt);N('Posterize → 3 hard bands.',p);N('Fresnel + Step = a hard rim.',st);});
+X(6,'rim','Rim light (Fresnel)',1,{mesh:'sphere',lit:'lit'},
+"Fresnel measures how much the surface turns away from you: 0 where it faces you, 1 at the silhouette. Multiplying it by a color and adding it as Emission gives a rim light, used for highlights, selection glows and ghostly looks.",
+["Raise Power to 8 for a thin rim.","Plug Fresnel straight into Base Color to see the raw mask."],
+(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:4}),c=A(...Q([0.3,0.9,1])),mu=A('Multiply'),bc=A(...Q([0.05,0.07,0.15]));L(fr,mu,'A');L(c,mu,'B');L(bc,M,'base');L(mu,M,'emi');N('Fresnel: 0 facing you, 1 at the edge. Power = rim thickness.',fr);});
+X(6,'sky','Sky sphere with sun',2,{mesh:'sphere'},
+"The normal's Y says how far up a point faces. Smoothstep on it blends horizon orange into sky blue. Dot with a sun direction raised to a high power makes a sharp sun disc, and a low power adds a soft glow around it.",
+["Change the sun Vector 3 to (0, 0.9, 0.4) for noon.","Lower the 120 Power to 30 for a bigger sun."],
+(A,L,N,M)=>{const nv=A('Normal Vector'),s=A('Split'),ss=A('Smoothstep',{E1:-0.15,E2:0.6}),hz=A(...Q([1,0.6,0.35])),sk=A(...Q([0.15,0.35,0.85])),l=A('Lerp'),sd=A('Vector 3',{X:0.35,Y:0.3,Z:0.88}),nn=A('Normalize'),dt=A('Dot Product'),sat=A('Saturate'),pw=A('Power',{B:120}),pw2=A('Power',{B:8}),m3=A('Multiply',{B:0.35}),ad=A('Add'),c=A(...Q([1,0.9,0.6])),mu=A('Multiply');
+ L(nv,s,'In');L(s,ss,'In','G');L(hz,l,'A');L(sk,l,'B');L(ss,l,'T');L(l,M,'base');L(sd,nn,'In');L(nv,dt,'A');L(nn,dt,'B');L(dt,sat,'In');L(sat,pw,'A');L(sat,pw2,'A');L(pw2,m3,'A');L(pw,ad,'A');L(m3,ad,'B');L(ad,mu,'A');L(c,mu,'B');L(mu,M,'emi');
+ N('Normal Y: −1 bottom, +1 top → horizon to sky.',ss);N('Dot with a direction + high Power = sun disc.',pw);});
+
+// ---- 7 Dice skins (preview on the Die mesh)
+// Position-based coordinates: the pattern runs continuously over the die's edges, like a skin poured in one piece.
+const PUV=(A,L)=>{const pos=A('Position'),sp=A('Split'),mz=A('Multiply',{B:0.7}),ax=A('Add'),ay=A('Add'),cb=A('Combine');L(pos,sp,'In');L(sp,mz,'A','B');L(sp,ax,'A','R');L(mz,ax,'B');L(sp,ay,'A','G');L(mz,ay,'B');L(ax,cb,'R');L(ay,cb,'G');return cb;};
+X(7,'die_resin','Liquid resin',3,{mesh:'die',lit:'lit'},
+"Poured resin has three layers. A swirl of two pigments with a gold vein where they meet, a deeper cloudy layer you see through the surface, and glitter that flashes as the die turns. A Fresnel rim and the lit highlight on top give it the clear-coat shine.",
+["Drag the preview to turn the die and watch the glitter flash.","Change the two pigment colors, or set the twirl Strength to 0 for straight marbling.","Raise the deep layer Multiply from 0.22 to 0.6 for a thicker, more glassy look."],
+(A,L,N,M)=>{const p=PUV(A,L);
+ const t=A('Time'),tf=A('Multiply',{B:0.05}),fv=A('Vector 2'),tw=A('Twirl',{C:[0,0],S:2.5}),to=A('Tiling And Offset'),g1=A('Gradient Noise',{Scale:5}),wm=A('Multiply',{B:0.35}),wa=A('Add'),g2=A('Gradient Noise',{Scale:6});
+ L(t,tf,'A','Time');L(tf,fv,'X');L(tf,fv,'Y');L(p,tw,'UV','RG');L(tw,to,'UV');L(fv,to,'Offset');L(to,g1,'UV');L(g1,wm,'A');L(p,wa,'A','RG');L(wm,wa,'B');L(wa,g2,'UV');
+ const c1=A(...Q([0.02,0.3,0.36])),c2=A(...Q([0.86,0.2,0.45])),ss=A('Smoothstep',{E1:0.32,E2:0.68}),l1=A('Lerp'),vs=A('Subtract',{B:0.5}),ab=A('Absolute'),vss=A('Smoothstep',{E1:0,E2:0.03}),vom=A('One Minus'),gold=A(...Q([1,0.78,0.32])),l2=A('Lerp');
+ L(c1,l1,'A');L(c2,l1,'B');L(g2,ss,'In');L(ss,l1,'T');L(g2,vs,'A');L(vs,ab,'In');L(ab,vss,'In');L(vss,vom,'In');L(l1,l2,'A');L(gold,l2,'B');L(vom,l2,'T');L(l2,M,'base');
+ const nv=A('Normal Vector'),nsw=A('Swizzle',{},{mask:'xy'}),nm=A('Multiply',{B:0.22}),da=A('Add'),g3=A('Gradient Noise',{Scale:4}),gm=A('Multiply'),gm2=A('Multiply',{B:0.45});
+ L(nv,nsw,'In');L(nsw,nm,'A');L(p,da,'A','RG');L(nm,da,'B');L(da,g3,'UV');L(l2,gm,'A');L(g3,gm,'B');L(gm,gm2,'A');
+ const vo=A('Voronoi',{CD:42}),tg=A('Multiply',{B:1.2}),om=A('One Minus'),pw=A('Power',{B:26}),cm=A('Multiply',{B:37}),ns=A('Split'),nx=A('Multiply',{B:9}),ta=A('Add'),ta2=A('Add'),sn=A('Sine'),sat=A('Saturate'),gl=A('Multiply'),gc=A(...Q([1,0.93,0.75])),gcm=A('Multiply'),gk=A('Multiply',{B:2.4});
+ L(p,vo,'UV','RG');L(t,tg,'A','Time');L(tg,vo,'AO');L(vo,om,'In');L(om,pw,'A');L(vo,cm,'A','Cells');L(nv,ns,'In');L(ns,nx,'A','R');L(cm,ta,'A');L(nx,ta,'B');L(ta,ta2,'A');L(tg,ta2,'B');L(ta2,sn,'In');L(sn,sat,'In');L(pw,gl,'A');L(sat,gl,'B');L(gl,gk,'A');L(gk,gcm,'A');L(gc,gcm,'B');
+ const fr=A('Fresnel Effect',{P:3}),fc=A(...Q([0.55,0.75,0.9])),fm=A('Multiply'),fk=A('Multiply',{B:0.55}),e1=A('Add'),e2=A('Add');
+ L(fr,fm,'A');L(fc,fm,'B');L(fm,fk,'A');L(gm2,e1,'A');L(gcm,e1,'B');L(e1,e2,'A');L(fk,e2,'B');L(e2,M,'emi');
+ N('Object Position instead of UV (in Unity, set the Position node to Object space): the swirl flows over the edges, as if the die were poured in one piece.',p);
+ N('Pigment swirl: warped noise picks between two colors. Where it crosses 0.5 a thin gold vein appears.',l2);
+ N('Deep layer: the same idea read at a spot shifted by the normal, so it slides as the die turns. In Unity use the tangent-space View Direction here for true parallax.',g3);
+ N('Glitter: tiny Voronoi dots that flash on and off as the die turns (Normal X) and over time.',gl);
+ N('Clear coat: a Fresnel rim on top. Lit mode adds the shiny highlight.',fr);});
+X(7,'die_molten','Molten core',3,{mesh:'die',lit:'lit'},
+"Dark cooled rock with glowing cracks. The cracks are the thin band where a warped noise crosses 0.5, the same trick as the resin's gold vein but used as light. A slow pulse makes the heat breathe.",
+["Widen the crack Smoothstep Edge2 from 0.045 to 0.1 for rivers of lava.","Set the pulse speed Multiply to 0 to freeze it."],
+(A,L,N,M)=>{const p=PUV(A,L);
+ const t=A('Time'),tf=A('Multiply',{B:0.03}),fv=A('Vector 2'),to=A('Tiling And Offset'),g1=A('Gradient Noise',{Scale:4}),wm=A('Multiply',{B:0.4}),wa=A('Add'),g2=A('Gradient Noise',{Scale:5});
+ L(t,tf,'A','Time');L(tf,fv,'X');L(p,to,'UV','RG');L(fv,to,'Offset');L(to,g1,'UV');L(g1,wm,'A');L(p,wa,'A','RG');L(wm,wa,'B');L(wa,g2,'UV');
+ const sb=A('Subtract',{B:0.5}),ab=A('Absolute'),c1=A('Smoothstep',{E1:0,E2:0.045}),co=A('One Minus'),c2=A('Smoothstep',{E1:0,E2:0.16}),c2o=A('One Minus'),c2m=A('Multiply',{B:0.4}),ck=A('Multiply',{B:2.4}),ca=A('Add');
+ L(g2,sb,'A');L(sb,ab,'In');L(ab,c1,'In');L(c1,co,'In');L(ab,c2,'In');L(c2,c2o,'In');L(c2o,c2m,'A');L(co,ck,'A');L(ck,ca,'A');L(c2m,ca,'B');
+ const ps=A('Multiply',{B:1.6}),pg=A('Multiply',{B:6}),pa=A('Add'),sn=A('Sine'),rm=A('Remap',{OM:[0.55,1]}),lo=A(...Q([1,0.3,0.04])),hi=A(...Q([1,0.82,0.35])),ll=A('Lerp'),hm=A('Multiply'),hm2=A('Multiply');
+ L(t,ps,'A','Time');L(g1,pg,'A');L(ps,pa,'A');L(pg,pa,'B');L(pa,sn,'In');L(sn,rm,'In');L(lo,ll,'A');L(hi,ll,'B');L(co,ll,'T');L(ll,hm,'A');L(ca,hm,'B');L(hm,hm2,'A');L(rm,hm2,'B');L(hm2,M,'emi');
+ const sn2=A('Simple Noise',{Scale:70}),r1=A(...Q([0.05,0.04,0.04])),r2=A(...Q([0.17,0.13,0.12])),rl=A('Lerp');L(p,sn2,'UV','RG');L(r1,rl,'A');L(r2,rl,'B');L(sn2,rl,'T');L(rl,M,'base');
+ N('Cracks: where the warped noise is close to 0.5. A tight band glows hot, a wider one glows softly.',ca);
+ N('Heat pulse: a slow sine, offset by the noise so the glow ripples instead of blinking.',rm);});
+X(7,'die_holo','Holographic foil',2,{mesh:'die',lit:'lit'},
+"Foil shifts color with the viewing angle. The Hue node turns a pastel color around the color wheel by an amount taken from the surface normal, so each face and each tilt shows a different color. Fine diagonal lines fake the embossed foil texture.",
+["Turn the die slowly: every face changes color as it tilts.","Change the Hue Multiply from 300 to 120 for a gentler shift."],
+(A,L,N,M)=>{const p=PUV(A,L);
+ const nv=A('Normal Vector'),ns=A('Split'),nx=A('Multiply',{B:1.3}),ny=A('Multiply',{B:0.8}),na=A('Add'),g=A('Gradient Noise',{Scale:4}),gm=A('Multiply',{B:0.5}),t=A('Time'),tm=A('Multiply',{B:0.04}),a2=A('Add'),a3=A('Add'),hm=A('Multiply',{B:300}),pc=A(...Q([0.95,0.45,0.72])),hu=A('Hue');
+ L(nv,ns,'In');L(ns,nx,'A','R');L(ns,ny,'A','G');L(nx,na,'A');L(ny,na,'B');L(p,g,'UV','RG');L(g,gm,'A');L(na,a2,'A');L(gm,a2,'B');L(t,tm,'A','Time');L(a2,a3,'A');L(tm,a3,'B');L(a3,hm,'A');L(pc,hu,'In');L(hm,hu,'O');
+ const ps=A('Split'),ls=A('Add'),lm=A('Multiply',{B:160}),sn=A('Sine'),rm=A('Remap',{OM:[0.82,1]}),bm=A('Multiply');
+ L(p,ps,'In','RGBA');L(ps,ls,'A','R');L(ps,ls,'B','G');L(ls,lm,'A');L(lm,sn,'In');L(sn,rm,'In');L(hu,bm,'A');L(rm,bm,'B');L(bm,M,'base');
+ const em=A('Multiply',{B:0.3}),fr=A('Fresnel Effect',{P:2.5}),fk=A('Multiply',{B:0.6}),ea=A('Add');L(bm,em,'A');L(fr,fk,'A');L(em,ea,'A');L(fk,ea,'B');L(ea,M,'emi');
+ N('Hue offset from the normal: tilt the die and the color turns. Noise breaks it up so it shimmers.',hu);
+ N('Diagonal lines: sine of (x + y) × 160, kept between 0.82 and 1 so they only shade the foil.',rm);});
+X(7,'die_nebula','Nebula',2,{mesh:'die',lit:'lit'},
+"Space trapped in glass. Warped noise paints purple gas, a second noise adds teal clouds, and Voronoi dots become twinkling stars. Most of the color goes into Emission so it glows, with just enough in Base Color for the highlight to sit on top.",
+["Change the gas colors for a red or green nebula.","Raise the star Cell Density from 55 to 120 for a denser starfield."],
+(A,L,N,M)=>{const p=PUV(A,L);
+ const t=A('Time'),tf=A('Multiply',{B:0.04}),fv=A('Vector 2'),to=A('Tiling And Offset'),g1=A('Gradient Noise',{Scale:3.5}),wm=A('Multiply',{B:0.5}),wa=A('Add'),g2=A('Gradient Noise',{Scale:4.5}),g3=A('Gradient Noise',{Scale:7});
+ L(t,tf,'A','Time');L(tf,fv,'Y');L(p,to,'UV','RG');L(fv,to,'Offset');L(to,g1,'UV');L(g1,wm,'A');L(p,wa,'A','RG');L(wm,wa,'B');L(wa,g2,'UV');L(wa,g3,'UV');
+ const k=A(...Q([0.01,0.005,0.04])),pu=A(...Q([0.5,0.14,0.78])),s1=A('Smoothstep',{E1:0.35,E2:0.8}),l1=A('Lerp'),te=A(...Q([0.08,0.75,0.8])),s2=A('Smoothstep',{E1:0.6,E2:0.85}),l2=A('Lerp');
+ L(k,l1,'A');L(pu,l1,'B');L(g2,s1,'In');L(s1,l1,'T');L(l1,l2,'A');L(te,l2,'B');L(g3,s2,'In');L(s2,l2,'T');
+ const bm=A('Multiply',{B:0.3}),em=A('Multiply',{B:0.8});L(l2,bm,'A');L(bm,M,'base');L(l2,em,'A');
+ const vo=A('Voronoi',{CD:55,AO:3}),om=A('One Minus'),pw=A('Power',{B:40}),cm=A('Multiply',{B:50}),tt=A('Multiply',{B:2}),ta=A('Add'),sn=A('Sine'),sat=A('Saturate'),sm=A('Multiply'),sk=A('Multiply',{B:3}),ea=A('Add');
+ L(p,vo,'UV','RG');L(vo,om,'In');L(om,pw,'A');L(vo,cm,'A','Cells');L(t,tt,'A','Time');L(cm,ta,'A');L(tt,ta,'B');L(ta,sn,'In');L(sn,sat,'In');L(pw,sm,'A');L(sat,sm,'B');L(sm,sk,'A');L(em,ea,'A');L(sk,ea,'B');L(ea,M,'emi');
+ N('Gas: warped noise blends black into purple, a second noise adds teal.',l2);N('Stars: sharp Voronoi dots, each twinkling on its own beat (Cells).',sm);});
+
+/* ---------------- lessons: load, layout, UI ---------------- */
+const editNotes=new Set();
+function loadLesson(id){const ex=LIB.find(e=>e.id===id);if(!ex)return;const pre=S&&S.nodes.length?snap():null;const view=S?S.view:newState().view;
+  S=newState();S.view=view;S.lesson=id;sel.clear();selEdge=-1;editNotes.clear();Object.assign(S.settings,ex.set||{});
+  const norm=v=>typeof v==='number'?V4(v):[...v,0,0,0,0].slice(0,4);
+  const A=(t,vals={},props={})=>{const vv={};for(const k in vals)vv[k]=norm(vals[k]);return addNode(t,0,0,vv,props).id;};
+  A.v=(id,k,v)=>{S.nodes.find(n=>n.id===id).values[k]=norm(v);};
+  const L=(a,b,bp,ap)=>{const na=S.nodes.find(n=>n.id===a);S.edges.push({from:[a,ap||D[na.type].outputs[0].id],to:[b,bp]});};
+  const N=(text,attach)=>{addNode('Sticky Note',0,0,{},{text,attach});};
+  const M=A('Master');ex.g(A,L,N,M);
+  syncSettings();showLesson();showChal();autoLayout();if(pre)pushUndo(pre);save();requestAnimationFrame(fit);}
+function autoLayout(){reindex();ver++;renderNodes();const m=masterId();
+  const els=new Map([...world.querySelectorAll('.node')].map(e=>[+e.dataset.id,e]));const W=id=>els.get(id).offsetWidth,H=id=>els.get(id).offsetHeight;
+  const outs=new Map();for(const e of S.edges){if(!outs.has(e.from[0]))outs.set(e.from[0],[]);outs.get(e.from[0]).push(e.to[0]);}
+  const depth=new Map([[m,0]]);const dep=id=>{if(depth.has(id))return depth.get(id);depth.set(id,1);let d=1;for(const c of outs.get(id)||[])d=Math.max(d,dep(c)+1);depth.set(id,d);return d;};
+  const real=S.nodes.filter(n=>!D[n.type].note),notes=S.nodes.filter(n=>D[n.type].note);real.forEach(n=>dep(n.id));
+  const maxD=Math.max(0,...real.map(n=>depth.get(n.id)));const noteOf=id=>notes.filter(q=>q.props.attach===id);
+  const cols=[];for(let d=0;d<=maxD;d++)cols.push(real.filter(n=>depth.get(n.id)===d));
+  const colX=[];let x=0;for(let d=maxD;d>=0;d--){colX[d]=x;x+=Math.max(0,...cols[d].map(n=>Math.max(W(n.id),...noteOf(n.id).map(q=>W(q.id)))))+80;}
+  const ypos=new Map();
+  for(let d=0;d<=maxD;d++){const col=cols[d].map(n=>{const cs=(outs.get(n.id)||[]).filter(c=>ypos.has(c));return {n,want:cs.length?cs.reduce((a,c)=>a+ypos.get(c),0)/cs.length:0};}).sort((a,b)=>a.want-b.want);
+    let bottom=-1e9;for(const {n,want} of col){const ns=noteOf(n.id);const nh=ns.reduce((a,q)=>a+H(q.id)+10,0);const top=Math.max(want-nh,bottom+36);let ny=top;
+      for(const q of ns){q.x=colX[d];q.y=Math.round(ny);ny+=H(q.id)+10;}n.x=colX[d];n.y=Math.round(top+nh);ypos.set(n.id,n.y);bottom=n.y+H(n.id);}}
+  renderNodes();}
+const lesEl=$('#lesson');
+function showLesson(){const ex=LIB.find(e=>e.id===S.lesson);if(!ex){lesEl.hidden=true;return;}lesEl.hidden=false;const i=LIB.indexOf(ex);
+  $('#lcat').textContent=`${i+1}/${LIB.length} · ${ex.cat.replace(/^\d · /,'')}`;$('#lmint').textContent=ex.title;$('#ltitle').textContent=ex.title;
+  const lv=$('#llvl');lv.textContent=LV[ex.lvl];lv.className='lv l'+ex.lvl;$('#ldesc').textContent=ex.desc;$('#ltries').innerHTML=ex.tries.map(t=>`<li>${esc(t)}</li>`).join('');}
+function stepLesson(k){const i=Math.max(0,LIB.findIndex(e=>e.id===S.lesson));loadLesson(LIB[(i+k+LIB.length)%LIB.length].id);}
+$('#lprev').onclick=()=>stepLesson(-1);$('#lnext').onclick=()=>stepLesson(1);
+$('#lmin').onclick=()=>{lesEl.classList.toggle('min');$('#lmin').textContent=lesEl.classList.contains('min')?'+':'–';};
+$('#lreset').onclick=()=>loadLesson(S.lesson);$('#llib').onclick=()=>openLib();
+function openLib(){let h='';for(const cat of LCATS){h+=`<h3>${cat}</h3><div class="lg">`;for(const ex of LIB.filter(e=>e.cat===cat))h+=`<button class="lc${S&&S.lesson===ex.id?' cur':''}" data-id="${ex.id}"><span class="lt"><b>${esc(ex.title)}</b><span class="lv l${ex.lvl}">${LV[ex.lvl]}</span></span><span class="ls">${esc(ex.desc.split('. ')[0])}.</span></button>`;h+='</div>';}
+  $('#liblist').innerHTML=h;$('#libm').hidden=false;const c=$('#liblist .cur');c&&c.scrollIntoView({block:'center'});}
+$('#liblist').addEventListener('click',e=>{const b=e.target.closest('.lc');if(!b)return;$('#libm').hidden=true;loadLesson(b.dataset.id);});
+$('#libclose').onclick=()=>$('#libm').hidden=true;
+$('#libempty').onclick=()=>{$('#libm').hidden=true;const pre=snap();const view=S.view;S=newState();S.view=view;addNode('Master',300,100);sel.clear();syncSettings();showLesson();showChal();structural();pushUndo(pre);requestAnimationFrame(fit);};
+$('#b_lib').onclick=openLib;
+
+
+/* ---------------- daily challenge ---------------- */
+function makeGraph(g,set){const prev=S;const st=newState();Object.assign(st.settings,set||{});S=st;
+  const norm=v=>typeof v==='number'?V4(v):[...v,0,0,0,0].slice(0,4);
+  const A=(t,vals={},props={})=>{const vv={};for(const k in vals)vv[k]=norm(vals[k]);return addNode(t,0,0,vv,props).id;};
+  A.v=(id,k,v)=>{S.nodes.find(n=>n.id===id).values[k]=norm(v);};
+  const L=(a,b,bp,ap)=>{const na=S.nodes.find(n=>n.id===a);S.edges.push({from:[a,ap||D[na.type].outputs[0].id],to:[b,bp]});};
+  const N=(text,attach)=>{addNode('Sticky Note',0,0,{},{text,attach});};
+  try{const M=A('Master');g(A,L,N,M);}finally{S=prev;}return st;}
+const SPL=(A,L)=>{const uv=A('UV'),s=A('Split');L(uv,s,'In');return s;};
+const DIST=(A,L)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]});L(uv,d,'A');return d;};
+const DAILY=[];
+(function(){
+  const COL={red:['#FF0000',[1,0,0]],green:['#00FF00',[0,1,0]],blue:['#0000FF',[0,0,1]],yellow:['#FFFF00',[1,1,0]],cyan:['#00FFFF',[0,1,1]],magenta:['#FF00FF',[1,0,1]],orange:['#FF8000',[1,0.5,0]],purple:['#8000FF',[0.5,0,1]],white:['#FFFFFF',[1,1,1]],black:['#000000',[0,0,0]],sky:['#0080FF',[0,0.5,1]]};
+  const cn=k=>`${k} (${COL[k][0]})`,QC=k=>Q(COL[k][1]),cap=s=>s[0].toUpperCase()+s.slice(1);
+  const AX={R:['left','right','U'],G:['bottom','top','V']};
+  const fams=[];const fam=()=>{const a=[];fams.push(a);return (id,title,lvl,set,prompt,hints,g)=>a.push({id,title,lvl,set:Object.assign({mesh:'quad'},set),prompt,hints,g});};
+  const tmul=(A,L,t,k)=>{if(k===1)return [t,'Time'];const m=A('Multiply',{B:k});L(t,m,'A','Time');return [m,undefined];};
+  const fmt=v=>`(${v.join(', ')})`;
+  let f;
+  // splits
+  f=fam();for(const ax of ['R','G'])for(const e of [0.2,0.25,0.3,0.4,0.5,0.6,0.7,0.75,0.8])for(const inv of [0,1]){const [lo,hi,uv]=AX[ax];
+    f(`split-${ax}-${e}-${inv}`,`${ax==='R'?'Vertical':'Horizontal'} split at ${Math.round(e*100)}%${inv?', flipped':''}`,1,{},`${inv?'White':'Black'} on the ${lo}, ${inv?'black':'white'} on the ${hi}. The edge sits where ${uv} = ${e}.`,
+      [`Split the UV and use only ${ax} (${uv}, ${lo} to ${hi}).`,`Step with Edge ${e}.`+(inv?' Then One Minus swaps black and white.':'')],
+      (A,L,N,M)=>{const s=SPL(A,L);let o=A('Step',{Edge:e});L(s,o,'In',ax);if(inv){const om=A('One Minus');L(o,om,'In');o=om;}L(o,M,'base');});}
+  // gradients
+  f=fam();const gc=['red','green','blue','yellow','cyan','magenta','orange','purple','white','black'];
+  for(const a of gc)for(const b of gc)if(a!==b)for(const ax of ['R','G']){const [lo,hi,uv]=AX[ax];
+    f(`grad-${a}-${b}-${ax}`,`${cap(a)} to ${b}, ${ax==='R'?'sideways':'upward'}`,1,{},`A smooth gradient from ${cn(a)} on the ${lo} to ${cn(b)} on the ${hi}.`,
+      ['You need two Color nodes and a Lerp.',`Lerp's T is ${uv}: the ${ax} output of a split UV.`],
+      (A,L,N,M)=>{const s=SPL(A,L),x=A(...QC(a)),y=A(...QC(b)),l=A('Lerp');L(x,l,'A');L(y,l,'B');L(s,l,'T',ax);L(l,M,'base');});}
+  // repeating ramps
+  f=fam();for(const n of [2,3,4,5,6,7,8,9,10])for(const ax of ['R','G']){const [lo,hi,uv]=AX[ax];
+    f(`ramps-${n}-${ax}`,`${n} ${ax==='R'?'sideways':'upward'} ramps`,1,{},`Repeat the black-to-white ramp (black on the ${lo}, white on the ${hi}) ${n} times, in grayscale.`,
+      [`Multiply ${uv} (${ax} of a split UV) by ${n}.`,'Fraction keeps only the part after the decimal point.'],
+      (A,L,N,M)=>{const s=SPL(A,L),m=A('Multiply',{B:n}),fr=A('Fraction');L(s,m,'A',ax);L(m,fr,'In');L(fr,M,'base');});}
+  // circles
+  f=fam();for(const r of [0.15,0.2,0.25,0.3,0.35,0.4])for(const c of [[0.5,0.5],[0.3,0.3],[0.7,0.7],[0.3,0.7],[0.7,0.3]]){
+    f(`circle-${r}-${c}`,`Circle of radius ${r} at ${fmt(c)}`,1,{},`A white circle on black, centered at ${fmt(c)} with radius ${r}.`,
+      [`Distance between UV and ${fmt(c)}.`,`Step with Edge = the distance and In = ${r}.`],
+      (A,L,N,M)=>{const uv=A('UV'),d=A('Distance',{B:c}),st=A('Step',{In:r});L(uv,d,'A');L(d,st,'Edge');L(st,M,'base');});}
+  // rings
+  f=fam();for(const r of [0.2,0.25,0.3,0.35,0.4])for(const th of [0.01,0.02,0.04,0.06]){
+    f(`ring-${r}-${th}`,`Ring of radius ${r}, ${th} each side`,2,{},`A white ring outline on black. Its radius is ${r} from the center, and the line reaches ${th} to each side of that radius.`,
+      ['Distance from (0.5, 0.5), then Subtract the radius and take Absolute: 0 exactly on the ring.',`Step with Edge = that value and In = ${th}.`],
+      (A,L,N,M)=>{const d=DIST(A,L),sb=A('Subtract',{B:r}),ab=A('Absolute'),st=A('Step',{In:th});L(d,sb,'A');L(sb,ab,'In');L(ab,st,'Edge');L(st,M,'base');});}
+  // dot grids
+  f=fam();for(const n of [3,4,5,6,8,10])for(const r of [0.15,0.25,0.35,0.45]){
+    f(`dots-${n}-${r}`,`${n} × ${n} dots, radius ${r}`,2,{},`A ${n} × ${n} grid of white dots on black. Each dot's radius is ${r} of its cell.`,
+      [`Tiling And Offset (${n}, ${n}), then Fraction gives every cell its own 0–1 UV.`,`Distance from that to (0.5, 0.5), then Step with In = ${r}.`],
+      (A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[n,n]}),fr=A('Fraction'),d=A('Distance',{B:[0.5,0.5]}),st=A('Step',{In:r});L(t,fr,'In');L(fr,d,'A');L(d,st,'Edge');L(st,M,'base');});}
+  // breathing circles
+  f=fam();for(const [a,b] of [[0.1,0.3],[0.2,0.4],[0.15,0.45],[0.05,0.25],[0.3,0.45]])for(const k of [1,2,3]){
+    f(`breathe-${a}-${b}-${k}`,`Breathing circle ${a}–${b}${k>1?`, ${k}× speed`:''}`,2,{},`A white circle on black whose radius breathes between ${a} and ${b}, following sin(Time${k>1?` × ${k}`:''}).`,
+      [k===1?'Use the Sine Time output of the Time node.':`Time × ${k}, then a Sine node.`,`Remap from (−1, 1) to (${a}, ${b}), then Step with Edge = distance from the center and In = the radius.`],
+      (A,L,N,M)=>{const d=DIST(A,L),t=A('Time'),r=A('Remap',{OM:[a,b]}),st=A('Step');if(k===1)L(t,r,'In','Sine');else{const m=A('Multiply',{B:k}),sn=A('Sine');L(t,m,'A','Time');L(m,sn,'In');L(sn,r,'In');}L(d,st,'Edge');L(r,st,'In');L(st,M,'base');});}
+  // checkerboards
+  f=fam();for(const n of [2,3,4,5,6,8,10,12])for(const inv of [0,1]){
+    f(`checker-${n}-${inv}`,`${n} × ${n} checkerboard${inv?', white corner':''}`,2,{},`A ${n} × ${n} black-and-white checkerboard with a ${inv?'white':'black'} square in the bottom-left corner.`,
+      [`Tiling ${n}, then Floor gives whole-number tile IDs.`,'Split them, add X + Y, then Modulo 2.'+(inv?' One Minus flips the colors.':'')],
+      (A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[n,n]}),fl=A('Floor'),s=A('Split'),ad=A('Add'),md=A('Modulo',{B:2});L(t,fl,'In');L(fl,s,'In');L(s,ad,'A','R');L(s,ad,'B','G');L(ad,md,'A');let o=md;if(inv){o=A('One Minus');L(md,o,'In');}L(o,M,'base');});}
+  // diagonal stripes
+  f=fam();for(const n of [3,4,6,8,10,12])for(const dir of ['+','-']){
+    f(`diag-${n}-${dir}`,`${n} diagonal stripes ${dir==='+'?'↗':'↘'}`,2,{},`Diagonal black and white stripes: take (U ${dir==='+'?'+':'−'} V) × ${n}, repeat it with Fraction, and make it white past halfway.`,
+      [`${dir==='+'?'Add':'Subtract'} R and G of a split UV, then Multiply by ${n}.`,'Fraction, then Step with Edge 0.5.'],
+      (A,L,N,M)=>{const s=SPL(A,L),ad=A(dir==='+'?'Add':'Subtract'),m=A('Multiply',{B:n}),fr=A('Fraction'),st=A('Step',{Edge:0.5});L(s,ad,'A','R');L(s,ad,'B','G');L(ad,m,'A');L(m,fr,'In');L(fr,st,'In');L(st,M,'base');});}
+  // noise islands
+  f=fam();for(const [ty,sc] of [['Gradient Noise',4],['Gradient Noise',6],['Gradient Noise',8],['Gradient Noise',10],['Gradient Noise',12],['Gradient Noise',15],['Gradient Noise',20],['Simple Noise',20],['Simple Noise',40],['Simple Noise',60]])for(const th of [0.4,0.5,0.6]){
+    f(`isl-${ty}-${sc}-${th}`,`${ty} islands, scale ${sc}, cut ${th}`,ty==='Simple Noise'?2:1,{},`Black and white islands: ${ty} at Scale ${sc}, cut cleanly at ${th} (white above).`,
+      [`${ty}, Scale ${sc}.`,`Step with Edge ${th} and the noise in In.`],
+      (A,L,N,M)=>{const g=A(ty,{Scale:sc}),st=A('Step',{Edge:th});L(g,st,'In');L(st,M,'base');});}
+  // spinning shapes
+  f=fam();const SH=[['Rectangle',{W:0.5,H:0.5},'square','a white square, Width and Height 0.5'],['Rectangle',{W:0.8,H:0.3},'bar','a white bar, Width 0.8 and Height 0.3'],['Rectangle',{W:0.3,H:0.6},'tall box','a white rectangle, Width 0.3 and Height 0.6'],
+    ['Polygon',{N:3,W:0.7,H:0.7},'triangle','a white triangle (Polygon, 3 sides, size 0.7)'],['Polygon',{N:5,W:0.7,H:0.7},'pentagon','a white pentagon (Polygon, 5 sides, size 0.7)'],['Polygon',{N:6,W:0.7,H:0.7},'hexagon','a white hexagon (Polygon, 6 sides, size 0.7)'],['Polygon',{N:8,W:0.7,H:0.7},'octagon','a white octagon (Polygon, 8 sides, size 0.7)'],['Ellipse',{W:0.8,H:0.4},'ellipse','a white ellipse, Width 0.8 and Height 0.4']];
+  for(const [ty,v,nm,desc] of SH)for(const sp of [1,2,-1]){
+    f(`spin-${nm}-${sp}`,`Spinning ${nm}${sp===2?', fast':sp<0?', backwards':''}`,2,{},`${cap(desc)} on black, spinning around the center at ${sp} radian${Math.abs(sp)>1?'s':''} per second.`,
+      [`Draw the shape with the ${ty} node.`,`Rotate the UVs going into it: Rotate's Rotation = Time${sp!==1?` × ${sp}`:''}.`],
+      (A,L,N,M)=>{const t=A('Time'),ro=A('Rotate'),sh=A(ty,v);const [src,o]=tmul(A,L,t,sp);L(src,ro,'R',o);L(ro,sh,'UV');L(sh,M,'base');});}
+  // sunbursts
+  f=fam();for(const n of [4,6,8,10,12,16,20,24])for(const s of [0,0.25,-0.25]){if(s&&![6,8,12].includes(n))continue;
+    f(`sun-${n}-${s}`,`${n}-wedge sunburst${s?` spinning ${s>0?'one way':'the other way'}`:''}`,s?3:2,{},`${n} white wedges fanning out from the center, with black between them${s?`. They turn: add Time × ${s} to the scaled angle before Fraction`:''}.`,
+      ['Polar Coordinates: its G output is the angle (−0.5 to 0.5).',`Angle × ${n}${s?` + Time × ${s}`:''}, Fraction, Step at 0.5.`],
+      (A,L,N,M)=>{const p=A('Polar Coordinates'),sp=A('Split'),m=A('Multiply',{B:n}),fr=A('Fraction'),st=A('Step',{Edge:0.5});L(p,sp,'In');L(sp,m,'A','G');let o=m;if(s){const t=A('Time'),tm=A('Multiply',{B:s}),ad=A('Add');L(t,tm,'A','Time');L(m,ad,'A');L(tm,ad,'B');o=ad;}L(o,fr,'In');L(fr,st,'In');L(st,M,'base');});}
+  // linear glows
+  f=fam();for(const R of [0.2,0.3,0.4,0.5,0.6])for(const P of [1,2,4]){
+    f(`lglow-${R}-${P}`,`Center glow, radius ${R}${P>1?`, power ${P}`:''}`,P>1?2:1,{},`A grayscale glow in the center: (1 − distance / ${R}), clamped to 0–1${P>1?`, then raised to the power ${P}`:''}.`,
+      [`Distance from (0.5, 0.5), Divide by ${R}.`,'One Minus, then Saturate'+(P>1?`, then Power with B = ${P}.`:'.')],
+      (A,L,N,M)=>{const d=DIST(A,L),dv=A('Divide',{B:R}),om=A('One Minus'),sat=A('Saturate');L(d,dv,'A');L(dv,om,'In');L(om,sat,'In');let o=sat;if(P>1){o=A('Power',{B:P});L(sat,o,'A');}L(o,M,'base');});}
+  // scrolling ramps
+  f=fam();for(const n of [2,3,4,6])for(const sp of [0.25,0.5,1,-0.5])for(const ax of ['R','G']){const uv=AX[ax][2];
+    f(`sramp-${n}-${sp}-${ax}`,`${n} ${ax==='R'?'sideways':'upward'} ramps scrolling at ${sp}`,2,{},`Grayscale ramps that scroll: the Fraction of (${uv} × ${n} + Time × ${sp}).`,
+      [`Multiply ${uv} by ${n} and Time by ${sp}, then Add them.`,'Fraction of the sum.'],
+      (A,L,N,M)=>{const s=SPL(A,L),m=A('Multiply',{B:n}),t=A('Time'),tm=A('Multiply',{B:sp}),ad=A('Add'),fr=A('Fraction');L(s,m,'A',ax);L(t,tm,'A','Time');L(m,ad,'A');L(tm,ad,'B');L(ad,fr,'In');L(fr,M,'base');});}
+  // voronoi
+  f=fam();for(const cd of [3,4,5,6,8,10,12])f(`vcells-${cd}`,`Gray cells, density ${cd}`,1,{},`Flat gray cells, each a random shade: Voronoi with Cell Density ${cd}.`,['Voronoi has two outputs: Out is distance, you want the other one.'],(A,L,N,M)=>{const v=A('Voronoi',{CD:cd});L(v,M,'base','Cells');});
+  for(const cd of [3,5,8,12])f(`vdist-${cd}`,`Cell distances, density ${cd}`,1,{},`Dark spots that brighten outward in every cell: the distance output of Voronoi with Cell Density ${cd}.`,['Voronoi\'s Out output is the distance to the nearest random point.'],(A,L,N,M)=>{const v=A('Voronoi',{CD:cd});L(v,M,'base','Out');});
+  // fresnel
+  f=fam();for(const p of [0.5,1,2,3,5,8])f(`fres-${p}`,`Rim mask, power ${p}`,1,{mesh:'sphere'},`On the sphere: grayscale, dark in the middle and white toward the edges, using Fresnel with Power ${p}.`,['One node does this. Look in the Vector category.',`Fresnel Effect, Power ${p}, straight into Base Color.`],(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:p});L(fr,M,'base');});
+  for(const p of [2,4,6])for(const c of ['cyan','orange','magenta'])f(`frescol-${p}-${c}`,`${cap(c)} rim, power ${p}`,2,{mesh:'sphere'},`On the sphere: a ${cn(c)} rim glow in Emission, made from Fresnel with Power ${p}. Set Base Color to black.`,['Fresnel Effect × a Color node, into Emission.','Set Base Color\'s inline color to black.'],(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:p}),cc=A(...QC(c)),mu=A('Multiply');L(fr,mu,'A');L(cc,mu,'B');L(mu,M,'emi');A.v(M,'base',[0,0,0]);});
+  // normal masks
+  f=fam();for(const [ax,word] of [['R','faces right (Normal X)'],['G','faces up (Normal Y)'],['B','faces you (Normal Z)']])for(const th of [0.2,0.4,0.5,0.6,0.8]){
+    f(`nmask-${ax}-${th}`,`${['Right','Top','Front'][['R','G','B'].indexOf(ax)]} cap at ${th}`,2,{mesh:'sphere'},`On the sphere: white where the surface ${word} at least ${th}, dark gray (#4D4D4D) everywhere else.`,
+      [`Normal Vector, then Split. ${ax} is the part you need.`,`Step (Edge ${th}) gives the mask; Lerp between a dark gray Color and a white Color.`],
+      (A,L,N,M)=>{const nv=A('Normal Vector'),s=A('Split'),st=A('Step',{Edge:th}),g=A(...Q([0.3,0.3,0.3])),w=A(...Q([1,1,1])),l=A('Lerp');L(nv,s,'In');L(s,st,'In',ax);L(g,l,'A');L(w,l,'B');L(st,l,'T');L(l,M,'base');});}
+  // posterize bands
+  f=fam();for(const n of [2,3,4,5,6,8])for(const ax of ['R','G'])f(`bands-${n}-${ax}`,`${n} ${ax==='R'?'sideways':'upward'} bands`,1,{},`${n} flat gray bands, dark on the ${AX[ax][0]} to light on the ${AX[ax][1]}.`,[`Take ${AX[ax][2]} from a split UV.`,`Posterize with Steps ${n}.`],(A,L,N,M)=>{const s=SPL(A,L),p=A('Posterize',{Steps:n});L(s,p,'In',ax);L(p,M,'base');});
+  // twisted stripes
+  f=fam();for(const n of [4,6,8])for(const k of [5,10,20,-10])f(`twist-${n}-${k}`,`${n} stripes twirled ${k}`,3,{},`${n} vertical black-and-white stripes, bent by a Twirl at Strength ${k}.`,[`Twirl (Strength ${k}) first, then Split its output.`,`R × ${n}, Fraction, Step at 0.5.`],
+    (A,L,N,M)=>{const tw=A('Twirl',{S:k}),s=A('Split'),m=A('Multiply',{B:n}),fr=A('Fraction'),st=A('Step',{Edge:0.5});L(tw,s,'In');L(s,m,'A','R');L(m,fr,'In');L(fr,st,'In');L(st,M,'base');});
+  // two-tone noise
+  f=fam();for(const sc of [4,6,8,10])for(const [a,b] of [['blue','yellow'],['purple','orange'],['black','cyan'],['red','white'],['green','magenta']])f(`tnoise-${sc}-${a}-${b}`,`${cap(a)} and ${b} noise, scale ${sc}`,2,{},`Smooth noise painted from ${cn(a)} in the low areas to ${cn(b)} in the high areas. Gradient Noise, Scale ${sc}.`,['Two Color nodes and a Lerp.',`Gradient Noise (Scale ${sc}) goes into Lerp's T.`],
+    (A,L,N,M)=>{const g=A('Gradient Noise',{Scale:sc}),x=A(...QC(a)),y=A(...QC(b)),l=A('Lerp');L(x,l,'A');L(y,l,'B');L(g,l,'T');L(l,M,'base');});
+  // ripples
+  f=fam();for(const fq of [20,30,50,80])for(const s of [2,5,-5])f(`ripple-${fq}-${s}`,`Ripples ×${fq}, ${s>0?'outward':'inward'} at speed ${Math.abs(s)}`,2,{},`Rings that move ${s>0?'outward':'inward'}: sin(distance × ${fq} ${s>0?'−':'+'} Time × ${Math.abs(s)}), remapped from −1…1 to 0…1.`,
+    [`Distance from the center × ${fq}, and Time × ${s}.`,'Subtract them, Sine, then Remap with the default ranges.'],
+    (A,L,N,M)=>{const d=DIST(A,L),m=A('Multiply',{B:fq}),t=A('Time'),tm=A('Multiply',{B:s}),sb=A('Subtract'),sn=A('Sine'),r=A('Remap');L(d,m,'A');L(t,tm,'A','Time');L(m,sb,'A');L(tm,sb,'B');L(sb,sn,'In');L(sn,r,'In');L(r,M,'base');});
+  // static polygons
+  f=fam();for(const n of [3,4,5,6,7,8,10])for(const sz of [0.5,0.8])f(`poly-${n}-${sz}`,`${n}-sided polygon, size ${sz}`,1,{},`One white ${n}-sided polygon on black, Width and Height ${sz}.`,['There\'s a Procedural node that draws regular shapes with any number of sides.',`Polygon: Sides ${n}, Width ${sz}, Height ${sz}.`],(A,L,N,M)=>{const p=A('Polygon',{N:n,W:sz,H:sz});L(p,M,'base');});
+  // tiled polygons
+  f=fam();for(const n of [2,3,4,5,6])for(const sd of [3,4,6,8])f(`ptile-${n}-${sd}`,`${n} × ${n} tiles of ${sd}-gons`,2,{},`A ${n} × ${n} grid of white ${sd}-sided polygons, each Width and Height 0.9 inside its cell.`,[`Tiling And Offset (${n}, ${n}), then Fraction.`,`Feed that into a Polygon's UV (Sides ${sd}).`],
+    (A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[n,n]}),fr=A('Fraction'),p=A('Polygon',{N:sd,W:0.9,H:0.9});L(t,fr,'In');L(fr,p,'UV');L(p,M,'base');});
+  // alpha fades
+  f=fam();for(const c of ['red','blue','green','orange','purple','cyan'])for(const md of ['up','right','center']){
+    const txt={up:'solid at the bottom, fading to fully see-through at the top',right:'solid on the left, fading to fully see-through on the right',center:'solid in the center, fading to see-through at distance 0.5 from it'}[md];
+    f(`fade-${c}-${md}`,`${cap(c)} fade ${md==='center'?'from the center':md==='up'?'upward':'sideways'}`,2,{surface:'transparent'},`Surface is already Transparent. Make the quad ${cn(c)}, ${txt}.`,
+      ['Base Color is just a Color node; the work is in Alpha.',md==='center'?'Alpha = 1 − distance × 2, clamped with Saturate.':`Alpha = One Minus of ${md==='up'?'V (G)':'U (R)'}.`],
+      (A,L,N,M)=>{const cc=A(...QC(c));L(cc,M,'base');let o;if(md==='center'){const d=DIST(A,L),m=A('Multiply',{B:2}),om=A('One Minus');o=A('Saturate');L(d,m,'A');L(m,om,'In');L(om,o,'In');}else{const s=SPL(A,L);o=A('One Minus');L(s,o,'In',md==='up'?'G':'R');}L(o,M,'alpha');});}
+  // holey spheres
+  f=fam();for(const [ty,sc] of [['Simple Noise',20],['Simple Noise',30],['Simple Noise',50],['Gradient Noise',5],['Gradient Noise',8],['Gradient Noise',12]])for(const th of [0.4,0.5,0.6])f(`holes-${ty}-${sc}-${th}`,`Holes: ${ty} ${sc}, cut ${th}`,2,{mesh:'sphere',clip:true},`Alpha Clipping is on. Keep the sphere only where ${ty} (Scale ${sc}) is above ${th}. Leave Base Color at its default.`,
+    [`${ty}, Scale ${sc}.`,`Step (Edge ${th}) into Alpha. The default threshold of 0.5 then does the clipping.`],
+    (A,L,N,M)=>{const n=A(ty,{Scale:sc}),st=A('Step',{Edge:th});L(n,st,'In');L(st,M,'alpha');});
+  // hand lighting
+  f=fam();for(const v of [[1,1,1],[0,1,0],[-1,1,1],[1,0,1],[0,1,1],[1,-1,1]])f(`lam-${v}`,`Light from ${fmt(v)}`,3,{mesh:'sphere'},`Material is Unlit, so do the lighting in the graph: brightness = Dot(Normal, the normalized direction ${fmt(v)}), clamped to 0–1, in grayscale.`,
+    [`Vector 3 ${fmt(v)} → Normalize.`,'Dot Product with Normal Vector, then Saturate.'],
+    (A,L,N,M)=>{const nv=A('Normal Vector'),vv=A('Vector 3',{X:v[0],Y:v[1],Z:v[2]}),nz=A('Normalize'),dt=A('Dot Product'),sat=A('Saturate');L(vv,nz,'In');L(nv,dt,'A');L(nz,dt,'B');L(dt,sat,'In');L(sat,M,'base');});
+  for(const v of [[1,1,1],[-1,1,1]])for(const st of [2,3,4])f(`toon-${v}-${st}`,`${st}-band toon light from ${fmt(v)}`,3,{mesh:'sphere'},`Unlit toon lighting: Dot(Normal, normalized ${fmt(v)}), clamped to 0–1, then Posterized into ${st} steps. Grayscale.`,
+    [`Vector 3 ${fmt(v)} → Normalize → Dot Product with Normal Vector → Saturate.`,`Posterize with Steps ${st}.`],
+    (A,L,N,M)=>{const nv=A('Normal Vector'),vv=A('Vector 3',{X:v[0],Y:v[1],Z:v[2]}),nz=A('Normalize'),dt=A('Dot Product'),sat=A('Saturate'),p=A('Posterize',{Steps:st});L(vv,nz,'In');L(nv,dt,'A');L(nz,dt,'B');L(dt,sat,'In');L(sat,p,'In');L(p,M,'base');});
+  // hue cycles
+  f=fam();for(const c of ['red','green','blue','orange'])for(const sp of [30,60,120,-60])f(`hue-${c}-${sp}`,`${cap(c)} hue cycle at ${sp}°/s`,2,{},`A solid color that cycles around the color wheel: start from ${cn(c)} and rotate its hue by Time × ${sp} degrees.`,
+    ['The Hue node takes a color and an Offset in degrees.',`Offset = Time × ${sp}.`],
+    (A,L,N,M)=>{const cc=A(...QC(c)),t=A('Time'),m=A('Multiply',{B:sp}),h=A('Hue');L(t,m,'A','Time');L(cc,h,'In');L(m,h,'O');L(h,M,'base');});
+  // sliding dots
+  f=fam();for(const n of [4,6,8])for(const [sx,sy] of [[0.5,0.5],[0.5,0],[0,0.5],[-0.3,0.3]])f(`slide-${n}-${sx}-${sy}`,`${n} × ${n} dots sliding (${sx}, ${sy})`,3,{},`A ${n} × ${n} grid of white dots (radius 0.25 of each cell) that slides: the tiling Offset is (Time × ${sx}, Time × ${sy}).`,
+    [`Build the dot grid: Tiling (${n}, ${n}), Fraction, Distance to (0.5, 0.5), Step with In 0.25.`,'Time × speed into a Vector 2, then into Offset.'],
+    (A,L,N,M)=>{const t=A('Time'),v=A('Vector 2'),to=A('Tiling And Offset',{Tiling:[n,n]}),fr=A('Fraction'),d=A('Distance',{B:[0.5,0.5]}),st=A('Step',{In:0.25});
+      if(sx){const m=A('Multiply',{B:sx});L(t,m,'A','Time');L(m,v,'X');}if(sy){const m=A('Multiply',{B:sy});L(t,m,'A','Time');L(m,v,'Y');}L(v,to,'Offset');L(to,fr,'In');L(fr,d,'A');L(d,st,'Edge');L(st,M,'base');});
+  // pixel noise
+  f=fam();for(const g of [8,12,16,24,32])for(const sc of [4,6,10])f(`pix-${g}-${sc}`,`Pixel noise ${g} × ${g}, scale ${sc}`,2,{},`Gradient Noise (Scale ${sc}) shown as chunky pixels on a ${g} × ${g} grid.`,[`UV × ${g}, Floor, ÷ ${g} snaps the UV to a grid.`,'Feed that into the Gradient Noise\'s UV.'],
+    (A,L,N,M)=>{const uv=A('UV'),m=A('Multiply',{B:g}),fl=A('Floor'),dv=A('Divide',{B:g}),gn=A('Gradient Noise',{Scale:sc});L(uv,m,'A');L(m,fl,'In');L(fl,dv,'A');L(dv,gn,'UV');L(gn,M,'base');});
+  // concentric shapes
+  f=fam();for(const n of [4,6,8,10,14])f(`sq-${n}`,`Concentric squares ×${n}`,3,{},`Black and white concentric squares: Max(|U − 0.5|, |V − 0.5|) × ${n}, Fraction, white past halfway.`,['Subtract 0.5 from UV, then Absolute, then Split.',`Maximum of R and G, × ${n}, Fraction, Step at 0.5.`],
+    (A,L,N,M)=>{const uv=A('UV'),sb=A('Subtract',{B:0.5}),ab=A('Absolute'),s=A('Split'),mx=A('Maximum'),m=A('Multiply',{B:n}),fr=A('Fraction'),st=A('Step',{Edge:0.5});L(uv,sb,'A');L(sb,ab,'In');L(ab,s,'In');L(s,mx,'A','R');L(s,mx,'B','G');L(mx,m,'A');L(m,fr,'In');L(fr,st,'In');L(st,M,'base');});
+  for(const n of [4,6,8,10,14])f(`bull-${n}`,`Bullseye ×${n}`,2,{},`A black and white bullseye: distance from the center × ${n}, Fraction, white past halfway.`,['Distance from (0.5, 0.5), Multiply.','Fraction, then Step at 0.5.'],
+    (A,L,N,M)=>{const d=DIST(A,L),m=A('Multiply',{B:n}),fr=A('Fraction'),st=A('Step',{Edge:0.5});L(d,m,'A');L(m,fr,'In');L(fr,st,'In');L(st,M,'base');});
+  for(const n of [4,6,8,10])f(`dia-${n}`,`Concentric diamonds ×${n}`,3,{},`Black and white concentric diamonds: (|U − 0.5| + |V − 0.5|) × ${n}, Fraction, white past halfway.`,['Subtract 0.5 from UV, Absolute, Split.',`Add R and G, × ${n}, Fraction, Step at 0.5.`],
+    (A,L,N,M)=>{const uv=A('UV'),sb=A('Subtract',{B:0.5}),ab=A('Absolute'),s=A('Split'),ad=A('Add'),m=A('Multiply',{B:n}),fr=A('Fraction'),st=A('Step',{Edge:0.5});L(uv,sb,'A');L(sb,ab,'In');L(ab,s,'In');L(s,ad,'A','R');L(s,ad,'B','G');L(ad,m,'A');L(m,fr,'In');L(fr,st,'In');L(st,M,'base');});
+  // emissive glows
+  f=fam();for(const c of ['sky','orange','magenta','green','cyan','white'])for(const p of [2,4,8])f(`eglow-${c}-${p}`,`${cap(c)} glow, power ${p}`,2,{},`A soft glow in Emission: (1 − distance × 2), clamped, raised to the power ${p}, times ${cn(c)}. Set Base Color to black.`,
+    [`Distance × 2 → One Minus → Saturate → Power (B = ${p}).`,'Multiply by a Color node into Emission. Set Base Color\'s inline color to black.'],
+    (A,L,N,M)=>{const d=DIST(A,L),m=A('Multiply',{B:2}),om=A('One Minus'),sat=A('Saturate'),pw=A('Power',{B:p}),cc=A(...QC(c)),mu=A('Multiply');L(d,m,'A');L(m,om,'In');L(om,sat,'In');L(sat,pw,'A');L(pw,mu,'A');L(cc,mu,'B');L(mu,M,'emi');A.v(M,'base',[0,0,0]);});
+  // grid lines
+  f=fam();for(const n of [4,6,8,10])for(const e of [0.3,0.35,0.4,0.42])f(`gridl-${n}-${e}`,`${n} × ${n} grid lines, edge ${e}`,3,{},`White grid lines on black, ${n} cells each way. A pixel is white when Max(|Fraction(UV × ${n}) − 0.5|) over X and Y is at least ${e}.`,
+    [`Tiling (${n}, ${n}) → Fraction → Subtract 0.5 → Absolute → Split.`,`Maximum of R and G, then Step with Edge ${e}.`],
+    (A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[n,n]}),fr=A('Fraction'),sb=A('Subtract',{B:0.5}),ab=A('Absolute'),s=A('Split'),mx=A('Maximum'),st=A('Step',{Edge:e});L(t,fr,'In');L(fr,sb,'A');L(sb,ab,'In');L(ab,s,'In');L(s,mx,'A','R');L(s,mx,'B','G');L(mx,st,'In');L(st,M,'base');});
+  // sine stripes
+  f=fam();for(const fq of [10,20,30,50])for(const ax of ['R','G'])for(const an of [0,1]){if(an&&fq===50)continue;const uv=AX[ax][2];
+    f(`sine-${fq}-${ax}-${an}`,`Soft ${ax==='R'?'vertical':'horizontal'} stripes ×${fq}${an?', moving':''}`,2,{},`Soft grayscale stripes: sin(${uv} × ${fq}${an?' + Time × 3':''}), remapped from −1…1 to 0…1.`,
+      [`${uv} (${ax} of a split UV) × ${fq}${an?', plus Time × 3':''}.`,'Sine, then Remap with the default ranges.'],
+      (A,L,N,M)=>{const s=SPL(A,L),m=A('Multiply',{B:fq}),sn=A('Sine'),r=A('Remap');L(s,m,'A',ax);let o=m;if(an){const t=A('Time'),tm=A('Multiply',{B:3}),ad=A('Add');L(t,tm,'A','Time');L(m,ad,'A');L(tm,ad,'B');o=ad;}L(o,sn,'In');L(sn,r,'In');L(r,M,'base');});}
+  // colored checkers
+  f=fam();for(const n of [2,4,8])for(const [a,b] of [['red','blue'],['black','yellow'],['white','purple']])f(`cchk-${n}-${a}-${b}`,`${cap(a)} and ${b} checkerboard ${n} × ${n}`,3,{},`A ${n} × ${n} checkerboard of ${cn(a)} and ${cn(b)}, with ${a} in the bottom-left corner.`,
+    ['Build the black and white checkerboard first: Tiling, Floor, Split, Add, Modulo 2.','Use it as T in a Lerp between the two Color nodes.'],
+    (A,L,N,M)=>{const t=A('Tiling And Offset',{Tiling:[n,n]}),fl=A('Floor'),s=A('Split'),ad=A('Add'),md=A('Modulo',{B:2}),x=A(...QC(a)),y=A(...QC(b)),l=A('Lerp');L(t,fl,'In');L(fl,s,'In');L(s,ad,'A','R');L(s,ad,'B','G');L(ad,md,'A');L(x,l,'A');L(y,l,'B');L(md,l,'T');L(l,M,'base');});
+  // plain noise
+  f=fam();for(const sc of [3,5,8,12,20,30])f(`gn-${sc}`,`Smooth noise, scale ${sc}`,1,{},`Plain grayscale Gradient Noise at Scale ${sc}.`,['Look in the Procedural category.'],(A,L,N,M)=>{const g=A('Gradient Noise',{Scale:sc});L(g,M,'base');});
+  for(const sc of [10,25,50,100])f(`sn-${sc}`,`Value noise, scale ${sc}`,1,{},`Plain grayscale Simple Noise at Scale ${sc}.`,['Look in the Procedural category.'],(A,L,N,M)=>{const g=A('Simple Noise',{Scale:sc});L(g,M,'base');});
+
+  // deterministic shuffle → one fixed challenge per calendar day
+  let s=20261213>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
+  const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  fams.forEach(shuf);
+  while(DAILY.length<366){for(const a of shuf(fams.slice())){if(a.length&&DAILY.length<366)DAILY.push(a.shift());}}
+})();
+const MDAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
+
+const DKEY='sgsim.daily';const DS={solved:{},revealed:{},hints:{},best:{},graphs:{},done:{}};
+try{const o=JSON.parse(localStorage.getItem(DKEY)||'{}');for(const k in DS)Object.assign(DS[k],o[k]||{});}catch(_){}
+const saveDS=()=>{try{localStorage.setItem(DKEY,JSON.stringify(DS));}catch(_){}};
+const dkey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const keyDate=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d);};
+const chFor=k=>{const [y,m,d]=k.split('-').map(Number);return DAILY[m===2&&d===29?365:MDAYS.slice(0,m-1).reduce((a,b)=>a+b,0)+d-1];};
+const today=()=>dkey(new Date());
+function streak(){const d=new Date();let n=0;if(!DS.solved[dkey(d)])d.setDate(d.getDate()-1);while(DS.solved[dkey(d)]){n++;d.setDate(d.getDate()-1);}return n;}
+const niceDate=k=>keyDate(k).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+const chalEl=$('#chal');let solArm=false;
+function startChallenge(k){if(k>today()){toast('That day\'s challenge is still locked');return;}const ch=chFor(k);const pre=S&&S.nodes.length?snap():null;const view=S?S.view:newState().view;
+  S=makeGraph(()=>{},ch.set);S.view=view;S.challenge={id:ch.id,date:k};S.nodes[0].x=300;S.nodes[0].y=80;
+  try{const g=DS.graphs[k]&&JSON.parse(DS.graphs[k]);if(g&&validGraph(g)){S.nodes=g.nodes;S.edges=g.edges;S.nextId=g.nextId;Object.assign(S.settings,g.settings||{});toast('Loaded your saved solution for this day');}}catch(_){}sel.clear();selEdge=-1;editNotes.clear();
+  syncSettings();showLesson();showChal();reindex();ver++;renderNodes();if(pre)pushUndo(pre);save();requestAnimationFrame(fit);}
+function showChal(){const c=S.challenge;if(!c){chalEl.hidden=true;updDot();return;}const ch=DAILY.find(x=>x.id===c.id);if(!ch){chalEl.hidden=true;return;}chalEl.hidden=false;solArm=false;
+  const isToday=c.date===today();$('#cdate').textContent=(isToday?'Daily challenge · ':'Past challenge · ')+niceDate(c.date);$('#cmint').textContent=ch.title;$('#ctitle').textContent=ch.title;
+  const lv=$('#clvl');lv.textContent=LV[ch.lvl];lv.className='lv l'+ch.lvl;$('#cprompt').textContent=ch.prompt;
+  const hk=c.date+':'+ch.id,nh=DS.hints[hk]||0;$('#chints').innerHTML=ch.hints.slice(0,nh).map((h,i)=>`<li><b>Hint ${i+1}.</b> ${esc(h)}</li>`).join('');
+  const hb=$('#chint');hb.disabled=nh>=ch.hints.length;hb.textContent=nh>=ch.hints.length?'No more hints':`Hint (${nh}/${ch.hints.length})`;
+  $('#csol').textContent='Show solution';const st=streak();
+  $('#cstreak').innerHTML=(DS.solved[c.date]?'<span class="ok">✓ Solved</span> ':DS.done[c.date]?'<span class="ok">✓ Completed</span> ':DS.revealed[c.date]?'<span class="rv">Solution seen</span> ':'')+(st?`<span class="fire">🔥 ${st}-day streak</span>`:'<span class="dimt">Solve today\'s to start a streak</span>');
+  $('#cres').textContent='';$('#cres').className='';updDot();}
+function updDot(){$('#ddot').hidden=!!DS.solved[today()];}
+const tgtCache=new Map();
+function targetComp(ch){let c=tgtCache.get(ch.id+S.settings.cs);if(!c){const st=makeGraph(ch.g,Object.assign({},ch.set,{cs:S.settings.cs}));const p=S;S=st;reindex();let g;try{g=genGLSL(masterId());}finally{S=p;reindex();}c=g;tgtCache.set(ch.id+S.settings.cs,c);}
+  const pr=getProg(c.src);c.prog=pr.p?pr:null;return c;}
+function pix(c,mode,t){const N=64,st=simT,yw=yaw;simT=t;yaw=0.6;drawComp(c,N,mode);simT=st;yaw=yw;const px=new Uint8Array(N*N*4);gl.readPixels(0,0,N,N,gl.RGBA,gl.UNSIGNED_BYTE,px);return px;}
+function checkChal(){const c=S.challenge;if(!c||!gl)return;const ch=DAILY.find(x=>x.id===c.id);const tc=targetComp(ch),uc=getComp('main');const res=$('#cres');
+  if(!uc||!uc.prog){res.textContent='Your graph has a shader error. Fix it first (see Main Preview).';res.className='bad';return;}
+  const mode=ch.set.mesh==='sphere'?1:0;const times=tc.usesTime||uc.usesTime?[0.37,1.61,2.93,4.4]:[1];let ok=0,tot=0;
+  for(const t of times){const a=pix(uc,mode,t),b=pix(tc,mode,t);for(let i=0;i<a.length;i+=4){const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));if(d<=28)ok++;tot++;}}
+  const pct=Math.floor(ok/tot*100);const hk=c.date+':'+ch.id;DS.best[hk]=Math.max(DS.best[hk]||0,pct);
+  if(pct>=95){const counts=c.date===today()&&!DS.revealed[c.date];if(counts)DS.solved[c.date]=true;DS.done[c.date]=true;DS.graphs[c.date]=JSON.stringify({nodes:S.nodes,edges:S.edges,nextId:S.nextId,settings:S.settings});saveDS();showChal();
+    res.className='good';res.textContent=`${pct}% match. Solved!`+(counts?` 🔥 Streak: ${streak()} day${streak()>1?'s':''}.`:DS.revealed[c.date]?' (The solution was shown, so it doesn\'t count toward your streak.)':' (Past challenges are practice and don\'t change your streak.)');toast('Challenge solved!');}
+  else{saveDS();res.className=pct>=75?'close':'bad';res.textContent=`${pct}% match. `+(pct>=85?'Very close: check exact numbers and colors.':pct>=60?'On the right track. Compare your preview with the target.':'Not there yet. Try a hint?');}}
+$('#ccheck').onclick=checkChal;
+$('#chint').onclick=()=>{const c=S.challenge;if(!c)return;const hk=c.date+':'+c.id;DS.hints[hk]=(DS.hints[hk]||0)+1;saveDS();showChal();};
+$('#csol').onclick=()=>{const c=S.challenge;if(!c)return;if(!solArm){solArm=true;$('#csol').textContent='Tap again to reveal';return;}
+  const ch=DAILY.find(x=>x.id===c.id);if(c.date===today()&&!DS.solved[c.date])DS.revealed[c.date]=true;saveDS();const pre=snap();const view=S.view;
+  S=makeGraph(ch.g,ch.set);S.view=view;S.challenge=c;sel.clear();syncSettings();autoLayout();pushUndo(pre);showChal();save();requestAnimationFrame(fit);};
+$('#cmin').onclick=()=>{chalEl.classList.toggle('min');$('#cmin').textContent=chalEl.classList.contains('min')?'+':'–';};
+$('#cpast').onclick=openPast;
+function openPast(){const now=new Date(),y=now.getFullYear();let h='',solved=0,done=0,total=0,mo=-1;const d=new Date(now);
+  while(d.getFullYear()===y){const k=dkey(d),ch=chFor(k);total++;if(DS.solved[k])solved++;if(DS.solved[k]||DS.done[k])done++;
+    if(d.getMonth()!==mo){if(mo>=0)h+='</div>';mo=d.getMonth();h+=`<h3>${d.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h3><div class="lg">`;}
+    const st=DS.solved[k]?'<span class="ok">✓ Solved · your graph saved</span>':DS.done[k]?'<span class="ok">✓ Completed (practice)</span>':DS.revealed[k]?'<span class="rv">Solution seen</span>':k===today()?'<span class="fire">Today</span>':'<span class="dimt">Not solved</span>';
+    h+=`<button class="lc${S.challenge&&S.challenge.date===k?' cur':''}" data-k="${k}"><span class="lt"><b>${esc(ch.title)}</b><span class="lv l${ch.lvl}">${LV[ch.lvl]}</span></span><span class="ls">${niceDate(k)} · ${st}</span></button>`;d.setDate(d.getDate()-1);}
+  const left=(y%4===0&&(y%100!==0||y%400===0)?366:365)-total;
+  $('#pastlist').innerHTML=`<p class="pstat">${done} of ${total} completed · ${solved} solved on the day · 🔥 ${streak()}-day streak · ${left} still locked<br><span class="dimt">Progress and your solutions are saved in this browser.</span></p>`+h+'</div>';$('#dailym').hidden=false;}
+$('#pastlist').addEventListener('click',e=>{const b=e.target.closest('.lc');if(!b)return;$('#dailym').hidden=true;startChallenge(b.dataset.k);});
+$('#pastclose').onclick=()=>$('#dailym').hidden=true;
+$('#b_daily').onclick=()=>{if(S.challenge&&S.challenge.date===today()){chalEl.hidden=false;chalEl.classList.remove('min');$('#cmin').textContent='–';return;}startChallenge(today());};
+const ctgt=$('#ctgt'),cctx=ctgt.getContext('2d');
+function drawTarget(){if(!S.challenge||chalEl.hidden||chalEl.classList.contains('min')||!gl)return;const ch=DAILY.find(x=>x.id===S.challenge.id);if(!ch)return;const c=targetComp(ch);if(!c.prog)return;drawComp(c,PV,ch.set.mesh==='sphere'?1:0);cctx.drawImage(glc,0,glc.height-PV,PV,PV,0,0,PV,PV);}
+
+
+/* ---------------- frame loop ---------------- */
+let lastT=performance.now();const errEl=$('#err');
+function frame(now){requestAnimationFrame(frame);frameNo++;const dt=Math.min(0.1,(now-lastT)/1000);lastT=now;if(!paused)simT+=dt;
+  if(pendingBump&&now-lastBump>70){ver++;lastBump=now;pendingBump=false;save();}
+  if(!gl)return;
+  const W=pvp.classList.contains('min')?0:clamp(Math.round(pvc.clientWidth*Math.min(devicePixelRatio||1,2)),64,720);
+  if(W&&pvc.width!==W){pvc.width=pvc.height=W;}
+  const need=Math.max(W,PV);if(glc.width<need){glc.width=glc.height=need;}
+  const gr=graphEl.getBoundingClientRect();
+  for(const it of pvList){const c=getComp(it.id);if(!c)continue;if(pvDrawn.get(it.id)===ver&&!c.usesTime)continue;
+    const r=it.canvas.getBoundingClientRect();if(r.bottom<gr.top||r.top>gr.bottom||r.right<gr.left||r.left>gr.right||!r.width)continue;
+    it.el.classList.toggle('err',!c.prog);
+    if(c.prog){drawComp(c,PV,c.is3D?1:0);it.ctx.drawImage(glc,0,glc.height-PV,PV,PV,0,0,PV,PV);}else{it.ctx.fillStyle='#3a1414';it.ctx.fillRect(0,0,PV,PV);}
+    pvDrawn.set(it.id,ver);}
+  drawTarget();
+  if(W){const c=getComp('main');if(c&&c.prog){drawComp(c,W,S.settings.mesh==='sphere'?1:S.settings.mesh==='die'?2:0);pctx.drawImage(glc,0,glc.height-W,W,W,0,0,W,W);}
+    const m=c&&!c.prog?String(c.err).split('\n').filter(Boolean).slice(0,5).join('\n'):'';if(errEl.textContent!==m)errEl.textContent=m;}
+}
+
+/* ---------------- init ---------------- */
+if(gl){initGL();makeTextures();}
+let stored=null;try{stored=JSON.parse(localStorage.getItem(KEY)||'null');}catch(_){}
+let libSeen=false;try{libSeen=!!localStorage.getItem('sgsim.libseen');}catch(_){}
+if(validGraph(stored)){adopt(stored);syncSettings();applyView();showLesson();showChal();renderNodes();}
+else{S=newState();applyView();loadLesson('uv');}
+if(!libSeen){openLib();try{localStorage.setItem('sgsim.libseen','1');}catch(_){}}
+if(!gl)errEl.textContent='WebGL2 is not available in this browser, so previews are off.';
+updDot();
+window.SGSim={DAILY,startChallenge,checkChal,makeGraph,LIB,loadLesson,D,addNode,connect,structural,getComp,masterId,genHLSL,get S(){return S;}};
+requestAnimationFrame(frame);
+if(libSeen)toast(matchMedia('(pointer:fine)').matches?'Right-click or Space to add nodes · drag between ports to connect · wheel to zoom':'Long-press empty space to add nodes · drag or tap ports to connect · pinch to zoom',5000);
+}
+</script>
+</body></html>
