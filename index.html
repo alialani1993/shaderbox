@@ -279,6 +279,7 @@ def('Position','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = POS;`);
 def('Normal Vector','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = NRM;`);
 def('View Direction','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = VIEW;`);
 def('Screen Position','Input',[],[['Out','Out',4]],(i,o)=>`${o.Out} = SCREEN;`);
+def('Scene Color','Input',[['UV','UV',4,'SCREEN']],[['Out','Out',3]],(i,o)=>`${o.Out} = SCENEC((${i.UV}).xy);`);
 def('Sample Texture 2D','Input',[UVIN],[['RGBA','RGBA',4],['R','R',1],['G','G',1],['B','B',1],['A','A',1]],(i,o,n,nd,ctx)=>{const u=ctx.sampler(nd);return `vec4 t = TEXS(${u}, ${i.UV}); ${o.RGBA} = t; ${o.R} = t.r; ${o.G} = t.g; ${o.B} = t.b; ${o.A} = t.a;`;},{props:{tex:'checker'},ui:'tex'});
 
 [['Absolute','abs($In)'],['Negate','-($In)'],['One Minus','1.0 - ($In)'],['Saturate','saturate($In)'],['Floor','floor($In)'],['Ceiling','ceil($In)'],['Round','round($In)'],['Sign','sign($In)'],['Fraction','frac($In)'],['Truncate','trunc($In)'],['Square Root','sqrt($In)',1],['Reciprocal','1.0 / ($In)',1],['Exponential','exp($In)'],['Log','log($In)',1],['Sine','sin($In)'],['Cosine','cos($In)'],['Tangent','tan($In)'],['Arcsine','asin($In)'],['Arccosine','acos($In)'],['Arctangent','atan($In)']]
@@ -469,6 +470,11 @@ const bool LINEAR = ${linear};
 vec3 LIN2SRGB(vec3 c){ c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 vec4 DECODE(vec4 c){ return LINEAR ? vec4(SRGB2LIN(c.rgb), c.a) : c; }
 #define TEXS(t, uv) DECODE(texture(t, uv))
+vec3 SCENE_D(vec2 uv){ vec2 g = floor(uv * 10.0); float c = fmod(g.x + g.y + 200.0, 2.0);
+  vec3 warm = vec3(0.98, 0.62, 0.30), cool = vec3(0.30, 0.62, 0.98);
+  vec3 tint = mix(warm, cool, clamp(uv.x, 0.0, 1.0)); vec3 dark = mix(vec3(0.12, 0.10, 0.18), vec3(0.20, 0.16, 0.12), clamp(uv.y, 0.0, 1.0));
+  return mix(dark, tint, 0.25 + 0.75 * c); }
+vec3 SCENEC(vec2 uv){ vec3 c = SCENE_D(uv); return LINEAR ? SRGB2LIN(c) : c; }
 `;}
 const MAIN_HEAD=`void main(){
   vec2 lp = (gl_FragCoord.xy - u_vp.xy) / u_vp.zw;
@@ -508,7 +514,7 @@ function genGLSL(root){const ctx=newCtx(false);const body=genBody(root,ctx);cons
   if (LINEAR) col = LIN2SRGB(col);
   col = clamp(col, 0.0, 1.0);
   vec2 cb = floor((gl_FragCoord.xy - u_vp.xy) / (u_vp.z / 24.0));
-  vec3 bg = ${tr||st.clip?'mix(vec3(0.21), vec3(0.29), fmod(cb.x + cb.y, 2.0))':'vec3(0.17)'};
+  vec3 bg = ${tr||st.clip?'SCENE_D(lp)':'vec3(0.17)'};
   fragColor = vec4(mix(bg, col, clamp(alpha, 0.0, 1.0) * cov), 1.0);
 }`;}
   else{const o=D[nd.type].outputs[0];const d=outDims(nd,o.id);const v=vname(nd.id,o.id);
@@ -517,7 +523,7 @@ function genGLSL(root){const ctx=newCtx(false);const body=genBody(root,ctx);cons
   const helpers=HELP_ORDER.filter(h=>ctx.helpers.has(h)).map(h=>HELP[h]).join('\n');
   const samp=ctx.samplers.map(s=>`uniform sampler2D ${s.name};`).join('\n');
   return {src:prelude(ctx.linear)+samp+'\n'+helpers+'\n'+MAIN_HEAD+body+tail,samplers:ctx.samplers,usesTime:ctx.usesTime,is3D:/\b(NRM|VIEW|POS)\b/.test(body)};}
-function toHLSL(s){return s.replace(/\bSPLAT([234])\(/g,'(float$1)(').replace(/\bvec([234])\b/g,'float$1').replace(/\bTEXS\((\w+),/g,'SAMPLE_TEXTURE2D($1.tex, $1.samplerstate,').replace(/\bTIME\b/g,'_Time.y');}
+function toHLSL(s){return s.replace(/\bSCENEC\(/g,'SHADERGRAPH_SAMPLE_SCENE_COLOR(').replace(/\bSPLAT([234])\(/g,'(float$1)(').replace(/\bvec([234])\b/g,'float$1').replace(/\bTEXS\((\w+),/g,'SAMPLE_TEXTURE2D($1.tex, $1.samplerstate,').replace(/\bTIME\b/g,'_Time.y');}
 function genHLSL(){const m=NM.get(masterId());const ctx=newCtx(true);const body=genBody(m.id,ctx);const i=inputExprs(m,ctx);
   const helpers=HELP_ORDER.filter(h=>ctx.helpers.has(h)).map(h=>HELP[h]).join('\n\n');
   const params=['float2 UV0','float3 POS','float3 NRM','float3 VIEW','float4 SCREEN',...ctx.samplers.map(s=>'UnityTexture2D '+s.name),'out float3 BaseColor','out float3 Emission','out float Alpha','out float AlphaClipThreshold'];
@@ -768,7 +774,7 @@ addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')){if(
 
 /* ---------------- lesson library ---------------- */
 const LV={1:'Beginner',2:'Intermediate',3:'Advanced'};
-const LCATS=['1 · Basics','2 · Shapes & patterns','3 · Noise','4 · UV tricks','5 · Game effects','6 · Lighting & 3D','7 · Dice skins'];
+const LCATS=['1 · Basics','2 · Shapes & patterns','3 · Noise','4 · UV tricks','5 · Game effects','6 · Lighting & 3D','7 · Dice skins','8 · Glass & transparency'];
 const LIB=[];
 const X=(cat,id,title,lvl,set,desc,tries,g)=>LIB.push({cat:LCATS[cat-1],id,title,lvl,set,desc,tries,g});
 const Q=c=>['Color',{},{color:[...c,1]}];
@@ -1103,6 +1109,37 @@ X(7,'die_nebula','Nebula',2,{mesh:'die',lit:'lit'},
  const vo=A('Voronoi',{CD:55,AO:3}),om=A('One Minus'),pw=A('Power',{B:40}),cm=A('Multiply',{B:50}),tt=A('Multiply',{B:2}),ta=A('Add'),sn=A('Sine'),sat=A('Saturate'),sm=A('Multiply'),sk=A('Multiply',{B:3}),ea=A('Add');
  L(p,vo,'UV','RG');L(vo,om,'In');L(om,pw,'A');L(vo,cm,'A','Cells');L(t,tt,'A','Time');L(cm,ta,'A');L(tt,ta,'B');L(ta,sn,'In');L(sn,sat,'In');L(pw,sm,'A');L(sat,sm,'B');L(sm,sk,'A');L(em,ea,'A');L(sk,ea,'B');L(ea,M,'emi');
  N('Gas: warped noise blends black into purple, a second noise adds teal.',l2);N('Stars: sharp Voronoi dots, each twinkling on its own beat (Cells).',sm);});
+
+// ---- 8 Glass & transparency
+X(8,'glassorb','See-through orb',1,{mesh:'sphere',surface:'transparent'},
+"A transparent surface mixes its color with what is behind it, using Alpha. Real glass looks clearer where it faces you and more solid at the edges, so Alpha comes from Fresnel: 0.15 in the middle rising to 1 at the rim. The same Fresnel adds a little glow to the edge.",
+["Change the Lerp's A from 0.15 to 0 for a perfectly clear center.","Set Surface back to Opaque in Graph Settings and see the glass turn solid."],
+(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:3}),l=A('Lerp',{A:0.15,B:1}),c=A(...Q([0.3,0.6,1])),mu=A('Multiply');L(fr,l,'T');L(l,M,'alpha');L(c,M,'base');L(fr,mu,'A');L(c,mu,'B');L(mu,M,'emi');
+ N('Alpha: 0.15 facing you, 1 at the edge.',l);N('The colorful backdrop is the "scene" behind transparent objects.',fr);});
+X(8,'refract','Glass refraction',2,{mesh:'sphere',surface:'transparent'},
+"Refraction bends what you see through glass. Scene Color reads the background at a screen position. Instead of reading straight behind the pixel, shift the position by the surface normal × 0.15: the curved ball pushes the background sideways, so it looks magnified and warped. Material is Unlit so the background is not lit twice.",
+["Change the 0.15 to 0.3 for thick, heavy glass, or −0.15 to flip the image like a real lens.","Unplug the Add so Base Color is the plain Scene Color: the ball becomes invisible."],
+(A,L,N,M)=>{const sp=A('Screen Position'),nv=A('Normal Vector'),m=A('Multiply',{B:0.15}),ad=A('Add'),sc=A('Scene Color'),tint=A(...Q([0.75,0.92,1])),mt=A('Multiply'),fr=A('Fresnel Effect',{P:3}),fm=A('Multiply',{B:0.5}),a2=A('Add');
+ L(nv,m,'A');L(sp,ad,'A');L(m,ad,'B');L(ad,sc,'UV');L(sc,mt,'A');L(tint,mt,'B');L(fr,fm,'A');L(mt,a2,'A');L(fm,a2,'B');L(a2,M,'base');
+ N('Screen Position + normal × 0.15: read the background from a bent position.',ad);N('Scene Color: what is behind the object.',sc);});
+X(8,'crystal','Faceted crystal',3,{mesh:'sphere',surface:'transparent'},
+"A cut gem has flat facets, and each one bends light a different way. Voronoi gives every cell its own random number; subtracting 0.5 and scaling it shifts the refraction differently per facet, on top of the smooth normal bend. A purple tint and a strong rim finish the gem.",
+["Raise the facet strength (0.15) to 0.4 for a shattered look.","Raise Cell Density to 8 for a finely cut gem."],
+(A,L,N,M)=>{const sp=A('Screen Position'),nv=A('Normal Vector'),m=A('Multiply',{B:0.05}),vo=A('Voronoi',{CD:4}),sb=A('Subtract',{B:0.5}),fm=A('Multiply',{B:0.15}),a1=A('Add'),a2=A('Add'),sc=A('Scene Color'),tint=A(...Q([0.8,0.6,1])),mt=A('Multiply'),fr=A('Fresnel Effect',{P:4}),rm=A('Multiply',{B:0.6}),a3=A('Add');
+ L(nv,m,'A');L(vo,sb,'A','Cells');L(sb,fm,'A');L(sp,a1,'A');L(m,a1,'B');L(a1,a2,'A');L(fm,a2,'B');L(a2,sc,'UV');L(sc,mt,'A');L(tint,mt,'B');L(fr,rm,'A');L(mt,a3,'A');L(rm,a3,'B');L(a3,M,'base');
+ N('Each facet (Voronoi cell) gets its own random shift.',fm);});
+X(8,'bubble','Soap bubble',2,{mesh:'sphere',surface:'transparent'},
+"A bubble is almost invisible in the middle and shimmers with rainbow colors at the edges. Fresnel drives both the transparency and the color: Hue rotates red around the color wheel by Fresnel × 360 plus Time, so the rainbow swirls.",
+["Change the Time multiplier from 60 to 200 for a frantic shimmer.","Raise Fresnel Power to 4 for a thinner, more delicate bubble."],
+(A,L,N,M)=>{const fr=A('Fresnel Effect',{P:2}),m=A('Multiply',{B:360}),t=A('Time'),tm=A('Multiply',{B:60}),ad=A('Add'),c=A(...Q([1,0,0])),h=A('Hue'),mu=A('Multiply'),al=A('Multiply',{B:0.9});
+ L(fr,m,'A');L(t,tm,'A','Time');L(m,ad,'A');L(tm,ad,'B');L(c,h,'In');L(ad,h,'O');L(h,mu,'A');L(fr,mu,'B');L(mu,M,'emi');L(fr,al,'A');L(al,M,'alpha');A.v(M,'base',[0,0,0]);
+ N('Rainbow: hue shifted by the rim amount and by time.',h);});
+X(8,'shimmer','Heat shimmer',2,{mesh:'quad'},
+"Heat haze is refraction without a visible object. Noise scrolling upward, centered on 0 and scaled down, nudges the Screen Position before Scene Color reads it, so the whole background wobbles like air above fire.",
+["Raise the strength (0.03) to 0.1 for a strong wobble.","Swap the Gradient Noise for Voronoi Out for a bubbly, underwater look."],
+(A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:-0.5}),v=A('Vector 2'),to=A('Tiling And Offset'),g=A('Gradient Noise',{Scale:6}),sb=A('Subtract',{B:0.5}),m=A('Multiply',{B:0.03}),sp=A('Screen Position'),ad=A('Add'),sc=A('Scene Color');
+ L(t,tm,'A','Time');L(tm,v,'Y');L(v,to,'Offset');L(to,g,'UV');L(g,sb,'A');L(sb,m,'A');L(sp,ad,'A');L(m,ad,'B');L(ad,sc,'UV');L(sc,M,'base');
+ N('Noise centered on 0 and scaled down = small sideways nudges.',m);});
 
 /* ---------------- lessons: load, layout, UI ---------------- */
 const editNotes=new Set();
@@ -1493,6 +1530,42 @@ const VFX=[];
       (A,L,N,M)=>{const nz=A('Simple Noise',{Scale:sc}),t=A('Time'),r=A('Remap',{OM:[0.1,0.45]});L(t,r,'In','Sine');const s1=A('Step');L(r,s1,'Edge');L(nz,s1,'In');const ad=A('Add',{B:w});L(r,ad,'A');const s2=A('Step');L(ad,s2,'Edge');L(nz,s2,'In');
         const sb=A('Subtract');L(s1,sb,'A');L(s2,sb,'B');L(mul(A,L,sb,A(...QQ(ec))),M,'emi');L(s1,M,'alpha');});}
 
+
+  // 17 glass orbs
+  f=fam();const GO=[['Ruby',[0.9,0.2,0.3]],['Sapphire',[0.2,0.4,0.9]],['Emerald',[0.2,0.8,0.4]],['Amethyst',[0.6,0.2,0.9]]];
+  for(const [nm,c] of GO)for(const p of [2,4])for(const a0 of [0.1,0.3]){
+    f(`orb-${nm}-${p}-${a0}`,`${nm} glass orb, ${p>2?'thin':'thick'} rim, ${a0>0.1?'cloudy':'clear'}`,2,{mesh:'sphere',surface:'transparent'},
+      `Transparent orb. Color ${CN(nm.toLowerCase(),c)}. Alpha = Lerp(${a0}, 1, Fresnel Power ${p}). Emission = Fresnel × color.`,
+      ['Fresnel Effect (Power '+p+') drives Lerp T between '+a0+' and 1 for Alpha.','The same Fresnel × the Color goes to Emission; the Color alone to Base Color.'],
+      (A,L,N,M)=>{const fr=A('Fresnel Effect',{P:p}),l=A('Lerp',{A:a0,B:1}),cc=A(...QQ(c));L(fr,l,'T');L(l,M,'alpha');L(cc,M,'base');L(mul(A,L,fr,cc),M,'emi');});}
+  // 18 refractive glass balls
+  f=fam();const GT=[['Clear',[1,1,1]],['Aqua',[0.6,0.9,1]],['Amber',[1,0.8,0.5]],['Rose',[1,0.7,0.8]]];
+  for(const [nm,c] of GT)for(const k of [0.05,0.1,0.2]){
+    f(`glass-${nm}-${k}`,`${nm} glass ball, bend ${k}`,3,{mesh:'sphere',surface:'transparent'},
+      `Refractive ball. Base = Scene Color at (Screen Position + Normal × ${k}) × ${CN('tint',c)} + Fresnel (Power 3) × 0.5. Unlit.`,
+      ['Normal Vector × '+k+', added to Screen Position, into Scene Color UV.','Multiply by the tint Color, then Add Fresnel (Power 3) × 0.5, into Base Color.'],
+      (A,L,N,M)=>{const sp=A('Screen Position'),nv=A('Normal Vector'),m=mulK(A,L,nv,k),ad=A('Add');L(sp,ad,'A');L(m,ad,'B');const sc=A('Scene Color');L(ad,sc,'UV');const mt=mul(A,L,sc,A(...QQ(c)));const fr=A('Fresnel Effect',{P:3}),fm=mulK(A,L,fr,0.5),a2=A('Add');L(mt,a2,'A');L(fm,a2,'B');L(a2,M,'base');});}
+  // 19 refractive crystals
+  f=fam();const GC=[['Amethyst',[0.8,0.6,1]],['Ice',[0.7,0.9,1]],['Jade',[0.7,1,0.8]]];
+  for(const [nm,c] of GC)for(const cd of [3,5])for(const k of [0.1,0.2]){
+    f(`crys-${nm}-${cd}-${k}`,`${nm} crystal, ${cd} facets, ${k>0.1?'deep':'shallow'} cut`,3,{mesh:'sphere',surface:'transparent'},
+      `Faceted crystal. UV = Screen Position + Normal × 0.05 + (Voronoi Cells − 0.5) × ${k}, density ${cd}. Base = Scene Color × ${CN('tint',c)} + Fresnel (Power 4) × 0.6. Unlit.`,
+      ['Voronoi (Cell Density '+cd+') Cells → Subtract 0.5 → × '+k+'.','Screen Position + Normal × 0.05 + that, into Scene Color UV.','× tint Color, then Add Fresnel (Power 4) × 0.6.'],
+      (A,L,N,M)=>{const sp=A('Screen Position'),nv=A('Normal Vector'),m=mulK(A,L,nv,0.05),vo=A('Voronoi',{CD:cd}),sb=A('Subtract',{B:0.5});L(vo,sb,'A','Cells');const fm=mulK(A,L,sb,k),a1=A('Add'),a2=A('Add');L(sp,a1,'A');L(m,a1,'B');L(a1,a2,'A');L(fm,a2,'B');
+        const sc=A('Scene Color');L(a2,sc,'UV');const mt=mul(A,L,sc,A(...QQ(c)));const fr=A('Fresnel Effect',{P:4}),rm=mulK(A,L,fr,0.6),a3=A('Add');L(mt,a3,'A');L(rm,a3,'B');L(a3,M,'base');});}
+  // 20 soap bubbles
+  f=fam();for(const p of [1.5,2.5])for(const sp of [40,120])for(const a of [0.7,1]){
+    f(`bubble-${p}-${sp}-${a}`,`Soap bubble, ${p>2?'thin':'thick'} film, ${sp>40?'swirling':'drifting'} colors${a<1?', faint':''}`,2,{mesh:'sphere',surface:'transparent'},
+      `Bubble. Emission = Hue(red #FF0000, offset Fresnel × 360 + Time × ${sp}) × Fresnel (Power ${p}). Alpha = Fresnel × ${a}. Base black.`,
+      ['Fresnel × 360 + Time × '+sp+' is the Hue offset.','Hue output × Fresnel into Emission; Fresnel × '+a+' into Alpha.'],
+      (A,L,N,M)=>{const fr=A('Fresnel Effect',{P:p}),m=mulK(A,L,fr,360),t=A('Time'),tm=mulK(A,L,t,sp,'Time'),ad=A('Add');L(m,ad,'A');L(tm,ad,'B');const h=A('Hue');L(A(...QQ([1,0,0])),h,'In');L(ad,h,'O');L(mul(A,L,h,fr),M,'emi');L(mulK(A,L,fr,a),M,'alpha');black(A,M);});}
+  // 21 heat shimmer / underwater wobble
+  f=fam();for(const sc of [4,8])for(const k of [0.02,0.05])for(const sp of [0.3,0.8]){
+    f(`shim-${sc}-${k}-${sp}`,`${k>0.02?'Strong':'Subtle'} heat haze, ${sc>4?'fine':'broad'} ripples, ${sp>0.3?'fast':'slow'}`,2,{},
+      `Distortion. UV = Screen Position + (Gradient Noise scale ${sc} − 0.5) × ${k}, noise scrolling up at ${sp}. Base = Scene Color.`,
+      ['Time × −'+sp+' → Vector 2 Y → Tiling And Offset → Gradient Noise (Scale '+sc+').','Subtract 0.5, × '+k+', Add to Screen Position, into Scene Color.'],
+      (A,L,N,M)=>{const to=scrollUV(A,L,0,-sp),g=A('Gradient Noise',{Scale:sc});L(to,g,'UV');const sb=A('Subtract',{B:0.5});L(g,sb,'A');const m=mulK(A,L,sb,k),sp2=A('Screen Position'),ad=A('Add');L(sp2,ad,'A');L(m,ad,'B');const s2=A('Scene Color');L(ad,s2,'UV');L(s2,M,'base');});}
+
   let s=777123>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
   const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
   fams.forEach(shuf);const basic=BASIC.map(a=>shuf(a.slice()));
@@ -1567,6 +1640,11 @@ const VFX=[];
   portal:([nm,st,sp],h)=>({s:`A ${nm.toLowerCase()} portal the party steps through to reach the next zone.`,k:[`Color: ${h[0]}`,`Twisted around the center with strength ${st}`,`Smooth noise (scale 4) laid out in rings and spirals, tiled 3 around by 2 out, flowing at ${sp}`,'The disc fades out between 0.3 and 0.48 from the center; a white-hot core fades out by 0.12','It glows (Emission); base color black'],c:'Twist the coordinates, then switch to polar coordinates before drawing noise.'}),
   river:([nm,sp,cd],h)=>({s:{River:'A river crossing in a top-down adventure game.',Swamp:'A murky swamp channel in a top-down adventure game.',Lagoon:'A lagoon inlet in a top-down adventure game.'}[nm],k:[`Water blends from ${h[0]} on the left to ${h[1]} on the right`,`Foam on the borders of cell noise (density ${cd}, coordinates tiled 2 × 4, points moving with time)`,'Foam fades in between 0.6 and 0.75',`Flows downward at speed ${sp}`],c:'Cell noise is brightest near its cell borders. Those borders make good foam lines.'}),
   bar:([nm,h0,sp],h)=>({s:`The ${nm.toLowerCase()} bar on the game's HUD, draining and refilling.`,k:[`Bar: 0.9 wide, ${h0} tall, centered`,`Value: sin(time × ${sp}) mapped from −1…1 to 0.1…0.95`,'Filled from the left up to the value, hard edge',`Fill color blends from ${h[0]} at 0 to ${h[1]} at 1 by the value`,'Empty part: #262626; black outside the bar'],c:'The fill is just "is U below the value?". The bar shape is a mask on top.'}),
+  orb:([nm,p,a0],h)=>({s:`A ${nm.toLowerCase()} scrying orb on a fortune teller's table. You should see the room through it.`,k:[`Color: ${h[0]}`,`See-through amount: ${a0} opacity where it faces you, fully solid at the rim (rim tightness ${p})`,'The rim also glows in the same color','Surface is already Transparent'],c:'Glass looks clearer face-on and more solid at grazing angles. Use that angle as the opacity.'}),
+  glass:([nm,k],h)=>({s:`A ${nm.toLowerCase()} glass ball on an alchemist's shelf. The room behind it should bend through the glass.`,k:[`Background read through the ball, pushed by the surface direction × ${k}`,`Tinted ${h[0]}`,'Plus a white rim: edge glow (tightness 3) at half strength','Unlit; Surface is already Transparent'],c:'Read the color behind the object, but from a slightly shifted screen position. The shift is what bends it.'}),
+  crys:([nm,cd,k],h)=>({s:`A ${nm.toLowerCase()} crystal the player picks up in a cave. Each cut face should bend the background its own way.`,k:[`Smooth bend: surface direction × 0.05`,`Plus a per-facet bend: ${cd} facets across (cell noise), each shifted by (its random value − 0.5) × ${k}`,`Tinted ${h[0]}, plus a rim glow (tightness 4) at 60%`,'Unlit; Surface is already Transparent'],c:'Refraction plus one random shift per cell. Cell noise gives each facet its own number.'}),
+  bubble:([p,sp,a])=>({s:`Soap bubbles floating out of a wizard's pipe.`,k:[`Rainbow colors that start at red and turn with the rim amount × 360° plus time × ${sp}°`,`Only the rim shows: rim tightness ${p}`,`Opacity = rim amount${+a<1?` × ${a}`:''}`,'Colors glow (Emission); base black; Surface is Transparent'],c:'The edge-facing amount can drive both the color and the see-through amount.'}),
+  shim:([sc,k,sp])=>({s:`Heat rising off a lava field, warping everything behind it.`,k:[`The background wobbles by up to ±${(k/2).toFixed(3)} of the screen`,`Wobble pattern: smooth noise, scale ${sc}, rising at ${sp}`,'No visible surface of its own; only the warped background'],c:'Refraction needs no object: nudge the screen position with noise before reading the scene.'}),
   burn:([nm,sc,w],h)=>({s:`A defeated enemy burning away into ${nm==='Fire'?'embers':nm==='Ice'?'frost':'acid'}.`,k:[`Blocky value noise, scale ${sc}`,'The burn threshold swings between 0.1 and 0.45 with sine time',`A glowing edge ${w} wide in ${h[0]}`,'Alpha Clipping is on; leave the base color at its default'],c:'Compare noise with a moving threshold to decide what is gone. A second, slightly higher threshold gives the edge.'})
   };
   const seen=new Set();
@@ -1653,6 +1731,7 @@ const NDOC={
 'Normal Vector':{s:'The direction the surface faces.',d:'A length-1 vector pointing out of the surface: X right, Y up, Z toward the viewer, each from −1 to 1. Use it for lighting (Dot with a light direction), for up-facing masks like snow, or for rim effects.',p:{Out:'World-space normal (Vector 3).'}},
 'View Direction':{s:'The direction from the surface toward the camera.',d:'Used with the normal for view-dependent effects such as Fresnel rims and fake reflections. Here it is normalized; in some Unity versions you need to Normalize it yourself.',p:{Out:'World-space view direction (Vector 3).'}},
 'Screen Position':{s:'Where the pixel is on the screen, 0 to 1.',d:'Unlike UV, this ignores the object: patterns made from it stay fixed on screen when the object moves. Good for scanlines, screen-space dithering and overlays.',p:{Out:'Screen position (x, y, 0, 1).'}},
+'Scene Color':{s:'What is behind the object, as a color.',d:'Reads the already-drawn scene behind a transparent surface at a screen position. Feed it the Screen Position shifted a little (by the normal, or by noise) and the background bends: that is refraction, used for glass, water, ice and heat haze. Here the "scene" is the colorful tiled backdrop you see behind transparent surfaces. In Unity URP, turn on Opaque Texture in the pipeline asset and set the material to Transparent, or Scene Color returns black.',p:{UV:'Where on screen to read. Defaults to Screen Position.',Out:'The scene color there.'},tip:'Plug its output into Base Color or Emission with Material set to Unlit, so the background is not lit twice.'},
 'Sample Texture 2D':{s:'Reads a texture at a UV coordinate.',d:'Looks up the color of an image at the given UV. Change the UV going in to tile, scroll, distort or pixelate the texture. RGBA is the full color; R, G, B and A are single channels.',p:{UV:'Where to read the texture. Defaults to the mesh UV.',RGBA:'The full color.',R:'Red channel.',G:'Green channel.',B:'Blue channel.',A:'Alpha channel.'},tip:'Pick a built-in texture or upload your own in the node.'},
 'Absolute':{s:'Makes negative values positive.',d:'abs(x). Turns a −1…1 wave into a 0…1 bounce, and |x − center| measures how far you are from a center line, the basis of rings and outlines.',f:'Out = |In|'},
 'Negate':{s:'Flips the sign.',f:'Out = −In'},
