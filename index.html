@@ -82,7 +82,7 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
   #g_build button{flex:1;min-width:46px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;background:transparent;border:0;font-size:10px;color:#cfcfcf}
   #g_build button b{font-size:17px;margin:0;line-height:1.1}#g_build button:disabled{opacity:.35}
   #g_build select{max-width:70px;font-size:11px;padding:4px}
-  #graph{bottom:58px}#pvp{bottom:66px}
+  #graph{bottom:58px}body #pvp{bottom:calc(66px + env(safe-area-inset-bottom))}
 }
 </style>
 <div id="graph"><div id="world"><svg id="wires"></svg></div></div>
@@ -94,6 +94,15 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
 #pvp .ph b{flex:1;font-size:11px;white-space:nowrap;overflow:hidden}
 #pvp .ph button,#pvp .ph select{padding:2px 7px;font-size:11px;min-height:26px}
 #pvp.min .pbody{display:none}
+#pvthumb{display:none;width:40px;height:40px;border-radius:5px;border:1px solid #111;background:#222}
+#pvp.min{width:auto;cursor:pointer;border-radius:22px}
+#pvp.min .ph{padding:4px 12px 4px 4px;gap:8px;background:#303030}
+#pvp.min #pvthumb{display:block}
+#pvp.min .ph select,#pvp.min #pvplay,#pvp.min #pvbig{display:none}
+#pvp.min .ph b{flex:none;font-size:12px}
+#pvp.min #pvmin{order:3}
+#pvmin{flex:none}
+@media (max-width:760px){#pvp .ph b{display:none}#pvp.min .ph b{display:block}#pvp .ph select{max-width:76px;flex:1}#pvp .ph{gap:3px;padding:4px}#pvp.min .ph{padding:4px 12px 4px 4px}}
 #pv{display:block;width:100%;aspect-ratio:1;touch-action:none;cursor:grab;background:#222}
 #err{color:#ff8a8a;font:10px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:110px;overflow:auto;padding:4px 6px}
 #err:empty{display:none}
@@ -103,9 +112,9 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
 #gs select{padding:2px 4px;font-size:11px;min-height:24px}
 </style>
 <div id="pvp">
-  <div class="ph"><b>Main Preview</b>
+  <div class="ph"><button id="pvmin" title="Minimize preview" aria-label="Minimize preview">▾</button><canvas id="pvthumb" width="80" height="80"></canvas><b>Main Preview</b>
     <select id="mesh" aria-label="Preview mesh"><option value="sphere">Sphere</option><option value="quad">Quad</option><option value="die">Die (cube)</option></select>
-    <button id="pvplay" title="Pause time">❚❚</button><button id="pvbig" title="Resize">⤢</button><button id="pvmin" title="Collapse">–</button></div>
+    <button id="pvplay" title="Pause time">❚❚</button><button id="pvbig" title="Resize">⤢</button></div>
   <div class="pbody">
     <canvas id="pv" title="Drag to rotate the sphere"></canvas>
     <div id="err"></div>
@@ -734,8 +743,11 @@ $('#b_code').onclick=()=>{codeLang='glsl';showCode();};
 $('#codem').querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{codeLang=b.dataset.l;showCode();});
 $('#cclose').onclick=()=>$('#codem').hidden=true;
 $('#ccopy').onclick=()=>{navigator.clipboard.writeText($('#ctext').textContent).then(()=>toast('Copied'),()=>{const r=document.createRange();r.selectNodeContents($('#ctext'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selected — copy with your keyboard or menu');});};
-const pvp=$('#pvp'),pvc=$('#pv'),pctx=pvc.getContext('2d');let yaw=0.6,paused=false,simT=0;
-$('#pvmin').onclick=()=>{pvp.classList.toggle('min');$('#pvmin').textContent=pvp.classList.contains('min')?'+':'–';};
+const pvp=$('#pvp'),pvc=$('#pv'),pctx=pvc.getContext('2d'),pthumb=$('#pvthumb').getContext('2d');let yaw=0.6,paused=false,simT=0;
+function setPvMin(m){pvp.classList.toggle('min',m);$('#pvmin').textContent=m?'▴':'▾';$('#pvmin').title=m?'Show preview':'Minimize preview';try{localStorage.setItem('sgsim.pvmin',m?'1':'');}catch(_){}}
+$('#pvmin').onclick=e=>{e.stopPropagation();setPvMin(!pvp.classList.contains('min'));};
+pvp.addEventListener('click',e=>{if(pvp.classList.contains('min'))setPvMin(false);});
+try{if(localStorage.getItem('sgsim.pvmin'))setPvMin(true);}catch(_){}
 $('#pvbig').onclick=()=>pvp.classList.toggle('big');
 $('#pvplay').onclick=()=>{paused=!paused;$('#pvplay').textContent=paused?'▶':'❚❚';};
 pvc.addEventListener('pointerdown',e=>{pvc.setPointerCapture(e.pointerId);const sx=e.clientX,y0=yaw;const mv=ev=>{yaw=y0+(ev.clientX-sx)*0.012;};const u=()=>{pvc.removeEventListener('pointermove',mv);pvc.removeEventListener('pointerup',u);};pvc.addEventListener('pointermove',mv);pvc.addEventListener('pointerup',u);});
@@ -1499,6 +1511,7 @@ function frame(now){requestAnimationFrame(frame);frameNo++;const dt=Math.min(0.1
     if(c.prog){drawComp(c,PV,c.is3D?1:0);it.ctx.drawImage(glc,0,glc.height-PV,PV,PV,0,0,PV,PV);}else{it.ctx.fillStyle='#3a1414';it.ctx.fillRect(0,0,PV,PV);}
     pvDrawn.set(it.id,ver);}
   drawTarget();
+  if(!W){const c=getComp('main');if(c&&c.prog){const T=80;drawComp(c,T,S.settings.mesh==='sphere'?1:S.settings.mesh==='die'?2:0);pthumb.drawImage(glc,0,glc.height-T,T,T,0,0,T,T);}}
   if(W){const c=getComp('main');if(c&&c.prog){drawComp(c,W,S.settings.mesh==='sphere'?1:S.settings.mesh==='die'?2:0);pctx.drawImage(glc,0,glc.height-W,W,W,0,0,W,W);}
     const m=c&&!c.prog?String(c.err).split('\n').filter(Boolean).slice(0,5).join('\n'):'';if(errEl.textContent!==m)errEl.textContent=m;}
 }
