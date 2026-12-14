@@ -122,6 +122,7 @@ canvas.pv{display:block;width:100%;max-width:170px;margin:0 auto 6px;aspect-rati
       <label>Material <select id="s_lit"><option value="unlit">Unlit</option><option value="lit">Lit</option></select></label>
       <label>Surface <select id="s_surf"><option value="opaque">Opaque</option><option value="transparent">Transparent</option></select></label>
       <label>Alpha Clipping <input type="checkbox" id="s_clip"></label>
+      <label>Light <select id="s_light"><option value="fixed">Fixed</option><option value="orbit">Orbiting</option></select></label>
       <label>Color Space <select id="s_cs"><option value="linear">Linear</option><option value="gamma">Gamma</option></select></label>
     </details>
   </div>
@@ -280,7 +281,7 @@ def('Normal Vector','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = NRM;`);
 def('View Direction','Input',[],[['Out','Out',3]],(i,o)=>`${o.Out} = VIEW;`);
 def('Screen Position','Input',[],[['Out','Out',4]],(i,o)=>`${o.Out} = SCREEN;`);
 def('Scene Color','Input',[['UV','UV',4,'SCREEN']],[['Out','Out',3]],(i,o)=>`${o.Out} = SCENEC((${i.UV}).xy);`);
-def('Sample Texture 2D','Input',[UVIN],[['RGBA','RGBA',4],['R','R',1],['G','G',1],['B','B',1],['A','A',1]],(i,o,n,nd,ctx)=>{const u=ctx.sampler(nd);return `vec4 t = TEXS(${u}, ${i.UV}); ${o.RGBA} = t; ${o.R} = t.r; ${o.G} = t.g; ${o.B} = t.b; ${o.A} = t.a;`;},{props:{tex:'checker'},ui:'tex'});
+def('Sample Texture 2D','Input',[UVIN],[['RGBA','RGBA',4],['R','R',1],['G','G',1],['B','B',1],['A','A',1]],(i,o,n,nd,ctx)=>{const u=ctx.sampler(nd);return `vec4 t = ${nd.props.type==='Normal'?'TEXN':'TEXS'}(${u}, ${i.UV}); ${o.RGBA} = t; ${o.R} = t.r; ${o.G} = t.g; ${o.B} = t.b; ${o.A} = t.a;`;},{props:{tex:'checker',type:'Default'},ui:'tex'});
 
 [['Absolute','abs($In)'],['Negate','-($In)'],['One Minus','1.0 - ($In)'],['Saturate','saturate($In)'],['Floor','floor($In)'],['Ceiling','ceil($In)'],['Round','round($In)'],['Sign','sign($In)'],['Fraction','frac($In)'],['Truncate','trunc($In)'],['Square Root','sqrt($In)',1],['Reciprocal','1.0 / ($In)',1],['Exponential','exp($In)'],['Log','log($In)',1],['Sine','sin($In)'],['Cosine','cos($In)'],['Tangent','tan($In)'],['Arcsine','asin($In)'],['Arccosine','acos($In)'],['Arctangent','atan($In)']]
 .forEach(([n,t,dv=0])=>def(n,'Math',[['In','In','dyn',V4(dv)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = ${tpl(t,i)};`));
@@ -402,19 +403,25 @@ def('Blend','Artistic',[['Base','Base','dyn',V4(0)],['Bl','Blend','dyn',V4(0)],[
   return `${t} b = ${i.Base}; ${t} s = ${i.Bl}; ${r} ${o.Out} = lerp(b, r, ${i.Op});`;},{props:{mode:'Overlay'},ui:{mode:Object.keys(BLEND)}});
 
 const OPS={Equal:'==',NotEqual:'!=',Less:'<',LessOrEqual:'<=',Greater:'>',GreaterOrEqual:'>='};
+def('Normal From Height','Artistic',[['In','In',1,V4(0)],['S','Strength',1,V4(0.05)]],[['Out','Out',3]],(i,o)=>`float h = ${i.In}; vec2 d1 = ddx(UV0), d2 = ddy(UV0); float h1 = ddx(h), h2 = ddy(h);
+    float det = d1.x * d2.y - d1.y * d2.x;
+    vec2 g = abs(det) > 1e-12 ? vec2(h1 * d2.y - h2 * d1.y, h2 * d1.x - h1 * d2.x) / det : SPLAT2(0.0);
+    ${o.Out} = normalize(vec3(-g * ${i.S}, 1.0));`);
+def('Normal Strength','Artistic',[['In','In',3,[0,0,1,0]],['S','Strength',1,V4(1)]],[['Out','Out',3]],(i,o)=>`vec3 n = ${i.In}; ${o.Out} = vec3(n.xy * ${i.S}, lerp(1.0, n.z, saturate(${i.S})));`);
+def('Normal Blend','Artistic',[['A','A',3,[0,0,1,0]],['B','B',3,[0,0,1,0]]],[['Out','Out',3]],(i,o)=>`vec3 a = ${i.A}; vec3 b = ${i.B}; ${o.Out} = normalize(vec3(a.xy + b.xy, a.z * b.z));`);
 def('Comparison','Utility',[['A','A',1,V4(0)],['B','B',1,V4(0)]],[['Out','Out',1]],(i,o,n,nd)=>`${o.Out} = (${i.A} ${OPS[nd.props.op]||'=='} ${i.B}) ? 1.0 : 0.0;`,{props:{op:'Equal'},ui:{op:Object.keys(OPS)}});
 def('Branch','Utility',[['P','Predicate',1,V4(1)],['Tr','True','dyn',V4(1)],['Fa','False','dyn',V4(0)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = (${i.P} > 0.5) ? ${i.Tr} : ${i.Fa};`);
 def('Preview','Utility',[['In','In','dyn',V4(0)]],[['Out','Out','dyn']],(i,o)=>`${o.Out} = ${i.In};`);
 
 def('Sticky Note','Utility',[],[],null,{note:true,noPreview:true,props:{text:'Write a note…'}});
-def('Master','Master',[['base','Base Color',3,[.5,.5,.5,1],{color:1}],['emi','Emission',3,[0,0,0,1],{color:1}],['alpha','Alpha',1,V4(1)],['clip','Alpha Clip Threshold',1,V4(.5)]],[],null,{title:'Fragment',noMenu:true});
+def('Master','Master',[['base','Base Color',3,[.5,.5,.5,1],{color:1}],['nrm','Normal (Tangent Space)',3,[0,0,1,0]],['emi','Emission',3,[0,0,0,1],{color:1}],['alpha','Alpha',1,V4(1)],['clip','Alpha Clip Threshold',1,V4(.5)]],[],null,{title:'Fragment',noMenu:true});
 const PLAB={unit:'Unit',mode:'Mode',op:'Op',c:'Value'};
 
 /* ---------------- state ---------------- */
 let S=null;const NM=new Map(),IM=new Map(),dimC=new Map();let ver=1;
 const sel=new Set();let selEdge=-1;
 const undoS=[],redoS=[];
-function newState(){return {nodes:[],edges:[],nextId:1,view:{x:40,y:40,s:1},settings:{mesh:'sphere',lit:'unlit',surface:'opaque',clip:false,cs:'linear'}};}
+function newState(){return {nodes:[],edges:[],nextId:1,view:{x:40,y:40,s:1},settings:{mesh:'sphere',lit:'unlit',surface:'opaque',clip:false,cs:'linear',light:'fixed'}};}
 function reindex(){NM.clear();IM.clear();dimC.clear();for(const n of S.nodes)NM.set(n.id,n);for(const e of S.edges)IM.set(e.to[0]+':'+e.to[1],e);}
 const inEdge=(id,p)=>IM.get(id+':'+p);
 const masterId=()=>S.nodes.find(n=>n.type==='Master').id;
@@ -470,6 +477,7 @@ const bool LINEAR = ${linear};
 vec3 LIN2SRGB(vec3 c){ c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 vec4 DECODE(vec4 c){ return LINEAR ? vec4(SRGB2LIN(c.rgb), c.a) : c; }
 #define TEXS(t, uv) DECODE(texture(t, uv))
+#define TEXN(t, uv) vec4(normalize(texture(t, uv).rgb * 2.0 - 1.0), 1.0)
 vec3 SCENE_D(vec2 uv){ vec2 g = floor(uv * 10.0); float c = fmod(g.x + g.y + 200.0, 2.0);
   vec3 warm = vec3(0.98, 0.62, 0.30), cool = vec3(0.30, 0.62, 0.98);
   vec3 tint = mix(warm, cool, clamp(uv.x, 0.0, 1.0)); vec3 dark = mix(vec3(0.12, 0.10, 0.18), vec3(0.20, 0.16, 0.12), clamp(uv.y, 0.0, 1.0));
@@ -506,11 +514,18 @@ const MAIN_HEAD=`void main(){
 `;
 function genGLSL(root){const ctx=newCtx(false);const body=genBody(root,ctx);const nd=NM.get(root);let tail;const st=S.settings;
   if(nd.type==='Master'){const i=inputExprs(nd,ctx);const tr=st.surface==='transparent';
-    tail=`  vec3 base = ${i.base}; vec3 emi = ${i.emi}; float alpha = ${i.alpha}; float clipT = ${i.clip};
+    const LD=st.light==='orbit'?'normalize(vec3(cos(TIME * 0.9) * 0.8, 0.45, sin(TIME * 0.9) * 0.8 + 0.35))':'normalize(vec3(-0.45, 0.6, 0.65))';
+    tail=`  vec3 nts = ${i.nrm};
+  vec3 dp1 = dFdx(POS), dp2 = dFdy(POS); vec2 du1 = dFdx(UV0), du2 = dFdy(UV0);
+  vec3 pp2 = cross(dp2, NRM), pp1 = cross(NRM, dp1);
+  vec3 Tg = pp2 * du1.x + pp1 * du2.x, Bg = pp2 * du1.y + pp1 * du2.y;
+  float tim = inversesqrt(max(max(dot(Tg, Tg), dot(Bg, Bg)), 1e-20));
+  vec3 NL = normalize(mat3(Tg * tim, Bg * tim, NRM) * nts);
+  vec3 base = ${i.base}; vec3 emi = ${i.emi}; float alpha = ${i.alpha}; float clipT = ${i.clip};
   ${st.clip?'if (alpha < clipT) cov = 0.0;':''}
   ${tr?'':'alpha = 1.0;'}
   vec3 col = base + emi;
-  ${st.lit==='lit'?'vec3 L = normalize(vec3(-0.45, 0.6, 0.65)); vec3 H = normalize(L + VIEW); float ndl = max(dot(NRM, L), 0.0); col = base * (0.18 + 0.9 * ndl) + pow(max(dot(NRM, H), 0.0), 48.0) * 0.3 * ndl + emi;':''}
+  ${st.lit==='lit'?`vec3 L = ${LD}; vec3 H = normalize(L + VIEW); float ndl = max(dot(NL, L), 0.0); col = base * (0.18 + 0.9 * ndl) + pow(max(dot(NL, H), 0.0), 48.0) * 0.3 * ndl + emi;`:''}
   if (LINEAR) col = LIN2SRGB(col);
   col = clamp(col, 0.0, 1.0);
   vec2 cb = floor((gl_FragCoord.xy - u_vp.xy) / (u_vp.z / 24.0));
@@ -523,10 +538,10 @@ function genGLSL(root){const ctx=newCtx(false);const body=genBody(root,ctx);cons
   const helpers=HELP_ORDER.filter(h=>ctx.helpers.has(h)).map(h=>HELP[h]).join('\n');
   const samp=ctx.samplers.map(s=>`uniform sampler2D ${s.name};`).join('\n');
   return {src:prelude(ctx.linear)+samp+'\n'+helpers+'\n'+MAIN_HEAD+body+tail,samplers:ctx.samplers,usesTime:ctx.usesTime,is3D:/\b(NRM|VIEW|POS)\b/.test(body)};}
-function toHLSL(s){return s.replace(/\bSCENEC\(/g,'SHADERGRAPH_SAMPLE_SCENE_COLOR(').replace(/\bSPLAT([234])\(/g,'(float$1)(').replace(/\bvec([234])\b/g,'float$1').replace(/\bTEXS\((\w+),/g,'SAMPLE_TEXTURE2D($1.tex, $1.samplerstate,').replace(/\bTIME\b/g,'_Time.y');}
+function toHLSL(s){if(/\bTEXN\(/.test(s))s=s.replace(/\n\nvoid ShaderGraphSim_float/,'\nfloat4 SG_TEXN(UnityTexture2D t, float2 uv){ return float4(UnpackNormal(SAMPLE_TEXTURE2D(t.tex, t.samplerstate, uv)), 1.0); }\n\nvoid ShaderGraphSim_float');return s.replace(/\bTEXN\(/g,'SG_TEXN(').replace(/\bSCENEC\(/g,'SHADERGRAPH_SAMPLE_SCENE_COLOR(').replace(/\bSPLAT([234])\(/g,'(float$1)(').replace(/\bvec([234])\b/g,'float$1').replace(/\bTEXS\((\w+),/g,'SAMPLE_TEXTURE2D($1.tex, $1.samplerstate,').replace(/\bTIME\b/g,'_Time.y');}
 function genHLSL(){const m=NM.get(masterId());const ctx=newCtx(true);const body=genBody(m.id,ctx);const i=inputExprs(m,ctx);
   const helpers=HELP_ORDER.filter(h=>ctx.helpers.has(h)).map(h=>HELP[h]).join('\n\n');
-  const params=['float2 UV0','float3 POS','float3 NRM','float3 VIEW','float4 SCREEN',...ctx.samplers.map(s=>'UnityTexture2D '+s.name),'out float3 BaseColor','out float3 Emission','out float Alpha','out float AlphaClipThreshold'];
+  const params=['float2 UV0','float3 POS','float3 NRM','float3 VIEW','float4 SCREEN',...ctx.samplers.map(s=>'UnityTexture2D '+s.name),'out float3 BaseColor','out float3 NormalTS','out float3 Emission','out float Alpha','out float AlphaClipThreshold'];
   const hdr=`// Generated by Shader Graph Sim — approximate port of this graph for Unity.
 // Save as ShaderGraphSim.hlsl, add a Custom Function node (Type: File, Name: ShaderGraphSim).
 // Inputs:  UV0 (Vector2) <- UV node      POS (Vector3) <- Position (World)
@@ -535,7 +550,7 @@ function genHLSL(){const m=NM.get(masterId());const ctx=newCtx(true);const body=
 // Outputs: BaseColor, Emission, Alpha, AlphaClipThreshold -> Fragment block.
 // Color constants are baked in ${ctx.linear?'linear':'gamma'} space. Uses ddx/fwidth, so fragment stage only.
 `;
-  return toHLSL(`${hdr}\n${helpers}\n\nvoid ShaderGraphSim_float(${params.join(', ')})\n{\n${body}  BaseColor = ${i.base};\n  Emission = ${i.emi};\n  Alpha = ${i.alpha};\n  AlphaClipThreshold = ${i.clip};\n}\n`);}
+  return toHLSL(`${hdr}\n${helpers}\n\nvoid ShaderGraphSim_float(${params.join(', ')})\n{\n${body}  BaseColor = ${i.base};\n  NormalTS = ${i.nrm};\n  Emission = ${i.emi};\n  Alpha = ${i.alpha};\n  AlphaClipThreshold = ${i.clip};\n}\n`);}
 
 /* ---------------- WebGL ---------------- */
 const glc=document.createElement('canvas');glc.width=glc.height=256;
@@ -559,6 +574,17 @@ function drawComp(c,size,mode){const p=c.prog;gl.viewport(0,0,size,size);gl.useP
 function addTex(key,name,src){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);TEXS[key]={name,tex:t};}
 function makeTextures(){const mk=(k,n,f)=>{const c=document.createElement('canvas');c.width=c.height=256;f(c.getContext('2d'));addTex(k,n,c);};
+  // height field (0..1, tileable, 256 × 256, y down) → tangent-space normal map; y is flipped on upload, so +y in the map points up the V axis
+  const nm=(k,n,hf,str)=>mk(k,n,x=>{const N=256,H=new Float32Array(N*N);for(let y=0;y<N;y++)for(let xx=0;xx<N;xx++)H[y*N+xx]=hf(xx,y);const im=x.createImageData(N,N);
+    for(let y=0;y<N;y++)for(let xx=0;xx<N;xx++){const hx=(H[y*N+(xx+1)%N]-H[y*N+(xx+N-1)%N])*0.5*str,hy=(H[((y+1)%N)*N+xx]-H[((y+N-1)%N)*N+xx])*0.5*str;let nx=-hx,ny=hy,nz=1;const l=Math.hypot(nx,ny,nz);nx/=l;ny/=l;nz/=l;
+      im.data.set([(nx*0.5+0.5)*255,(ny*0.5+0.5)*255,(nz*0.5+0.5)*255,255],(y*N+xx)*4);}x.putImageData(im,0,0);});
+  const sm=(e0,e1,v)=>{const t=Math.min(1,Math.max(0,(v-e0)/(e1-e0)));return t*t*(3-2*t);};
+  const hash=(a,b)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s);};
+  const vnoise=(x,y,p)=>{const xi=Math.floor(x),yi=Math.floor(y),fx=x-xi,fy=y-yi,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),h=(i,j)=>hash(((i%p)+p)%p,((j%p)+p)%p);return (h(xi,yi)*(1-u)+h(xi+1,yi)*u)*(1-v)+(h(xi,yi+1)*(1-u)+h(xi+1,yi+1)*u)*v;};
+  nm('n_bricks','Normal map: Bricks',(x,y)=>{const r=Math.floor(y/32),ox=(r%2)*32,bx=((x-ox)%64+64)%64,by=y%32;const d=Math.min(bx-3,61-bx,by-3,29-by);return sm(-1,3,d)*(0.85+0.15*vnoise(x/16,y/16,16));},18);
+  nm('n_bumps','Normal map: Rivets',(x,y)=>{const cx=(x%32)-16,cy=(y%32)-16,r=Math.hypot(cx,cy)/9;return r<1?Math.sqrt(1-r*r):0;},14);
+  nm('n_waves','Normal map: Water',(x,y)=>{const u=x/256*Math.PI*2,v=y/256*Math.PI*2;return 0.5+0.22*Math.sin(2*u+3*v)+0.18*Math.sin(5*u-2*v+1)+0.1*Math.sin(-3*u+7*v+2)+0.06*Math.sin(9*u+4*v);},16);
+  nm('n_rock','Normal map: Rock',(x,y)=>{let h=0,a=0.5;for(const f of [4,8,16,32]){h+=a*vnoise(x/256*f,y/256*f,f);a*=0.5;}return h;},35);
   mk('checker','Checker',x=>{for(let i=0;i<8;i++)for(let j=0;j<8;j++){x.fillStyle=(i+j)%2?'#7d7d7d':'#c4c4c4';x.fillRect(i*32,j*32,32,32);}});
   mk('grid','UV Grid',x=>{for(let i=0;i<8;i++)for(let j=0;j<8;j++){x.fillStyle=`hsl(${i*45},55%,${30+j*6}%)`;x.fillRect(i*32,j*32,32,32);x.fillStyle='#fff';x.font='bold 12px sans-serif';x.fillText('ABCDEFGH'[i]+(8-j),i*32+6,j*32+20);}x.strokeStyle='#fff';x.lineWidth=1.5;for(let k=0;k<=256;k+=32){x.beginPath();x.moveTo(k,0);x.lineTo(k,256);x.moveTo(0,k);x.lineTo(256,k);x.stroke();}});
   mk('noise','Cloud Noise',x=>{x.fillStyle='#808080';x.fillRect(0,0,256,256);x.imageSmoothingEnabled=true;[4,8,16,32,64].forEach((s,k)=>{const c=document.createElement('canvas');c.width=c.height=s;const cx=c.getContext('2d');const im=cx.createImageData(s,s);for(let p=0;p<s*s;p++){const v=Math.random()*255;im.data.set([v,v,v,255],p*4);}cx.putImageData(im,0,0);x.globalAlpha=0.55/(k+1);x.drawImage(c,0,0,256,256);});x.globalAlpha=1;});
@@ -574,7 +600,7 @@ function inlineEd(nd,inp,td){if(typeof inp.def==='string')return `<span class="b
   return h+'</span>';}
 function propsHTML(nd,d){let h='';
   if(d.ui==='color'){const c=nd.props.color;h=`<div class="prop"><input type="color" data-pc value="${toHex(c)}"><span>A</span><input type="number" step="any" data-pa value="${c[3]}"></div>`;}
-  else if(d.ui==='tex')h=`<div class="prop"><span>Texture</span><select data-tex>${Object.entries(TEXS).map(([k,t])=>`<option value="${esc(k)}"${k===nd.props.tex?' selected':''}>${esc(t.name)}</option>`).join('')}<option value="__up">Upload image…</option></select></div>`;
+  else if(d.ui==='tex')h=`<div class="prop"><span>Texture</span><select data-tex>${Object.entries(TEXS).map(([k,t])=>`<option value="${esc(k)}"${k===nd.props.tex?' selected':''}>${esc(t.name)}</option>`).join('')}<option value="__up">Upload image…</option></select></div><div class="prop"><span>Type</span><select data-ttype><option${nd.props.type!=='Normal'?' selected':''}>Default</option><option${nd.props.type==='Normal'?' selected':''}>Normal</option></select></div>`;
   else if(d.ui==='mask')h=`<div class="prop"><span>Mask</span><input type="text" data-mask value="${esc(nd.props.mask)}" maxlength="4" style="width:64px"></div>`;
   else if(d.ui)for(const [p,opts] of Object.entries(d.ui))h+=`<div class="prop"><span>${PLAB[p]||p}</span><select data-prop="${p}">${opts.map(o=>`<option${o===nd.props[p]?' selected':''}>${o}</option>`).join('')}</select></div>`;
   return h;}
@@ -706,6 +732,7 @@ world.addEventListener('input',e=>{const t=e.target,ne=t.closest('.node');if(!ne
 world.addEventListener('change',e=>{const t=e.target,ne=t.closest('.node');if(!ne)return;const nd=NM.get(+ne.dataset.id);
   if(t.matches('[data-prop]')){const pre=snap();nd.props[t.dataset.prop]=t.value;pushUndo(pre);structural();return;}
   if(t.matches('[data-mask]')){editPre=null;const pre=snap();nd.props.mask=t.value;pushUndo(pre);structural();return;}
+  if(t.matches('[data-ttype]')){const pre=snap();nd.props.type=t.value;pushUndo(pre);structural();return;}
   if(t.matches('[data-tex]')){if(t.value==='__up'){upTarget=nd.id;t.value=nd.props.tex;$('#texFile').click();return;}const pre=snap();nd.props.tex=t.value;pushUndo(pre);structural();return;}
   if(editPre){pushUndo(editPre);editPre=null;save();}});
 world.addEventListener('click',e=>{const ne=e.target.closest('button[data-act="ne"]');if(ne){const id=+ne.closest('.node').dataset.id;editNotes.has(id)?editNotes.delete(id):editNotes.add(id);renderNodes();const ta=world.querySelector(`.node[data-id="${id}"] textarea`);ta&&ta.focus();return;}
@@ -759,7 +786,7 @@ try{if(localStorage.getItem('sgsim.pvmin'))setPvMin(true);}catch(_){}
 $('#pvbig').onclick=()=>pvp.classList.toggle('big');
 $('#pvplay').onclick=()=>{paused=!paused;$('#pvplay').textContent=paused?'▶':'❚❚';};
 pvc.addEventListener('pointerdown',e=>{pvc.setPointerCapture(e.pointerId);const sx=e.clientX,y0=yaw;const mv=ev=>{yaw=y0+(ev.clientX-sx)*0.012;};const u=()=>{pvc.removeEventListener('pointermove',mv);pvc.removeEventListener('pointerup',u);};pvc.addEventListener('pointermove',mv);pvc.addEventListener('pointerup',u);});
-const SETS=[['mesh','mesh'],['s_lit','lit'],['s_surf','surface'],['s_cs','cs']];
+const SETS=[['mesh','mesh'],['s_lit','lit'],['s_surf','surface'],['s_cs','cs'],['s_light','light']];
 function syncSettings(){for(const [id,k] of SETS)$('#'+id).value=S.settings[k];$('#s_clip').checked=!!S.settings.clip;}
 for(const [id,k] of SETS)$('#'+id).onchange=e=>{S.settings[k]=e.target.value;ver++;save();};
 $('#s_clip').onchange=e=>{S.settings.clip=e.target.checked;ver++;save();};
@@ -774,7 +801,7 @@ addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')){if(
 
 /* ---------------- lesson library ---------------- */
 const LV={1:'Beginner',2:'Intermediate',3:'Advanced'};
-const LCATS=['1 · Basics','2 · Shapes & patterns','3 · Noise','4 · UV tricks','5 · Game effects','6 · Lighting & 3D','7 · Dice skins','8 · Glass & transparency'];
+const LCATS=['1 · Basics','2 · Shapes & patterns','3 · Noise','4 · UV tricks','5 · Game effects','6 · Lighting & 3D','7 · Dice skins','8 · Glass & transparency','9 · Normal maps'];
 const LIB=[];
 const X=(cat,id,title,lvl,set,desc,tries,g)=>LIB.push({cat:LCATS[cat-1],id,title,lvl,set,desc,tries,g});
 const Q=c=>['Color',{},{color:[...c,1]}];
@@ -1140,6 +1167,33 @@ X(8,'shimmer','Heat shimmer',2,{mesh:'quad'},
 (A,L,N,M)=>{const t=A('Time'),tm=A('Multiply',{B:-0.5}),v=A('Vector 2'),to=A('Tiling And Offset'),g=A('Gradient Noise',{Scale:6}),sb=A('Subtract',{B:0.5}),m=A('Multiply',{B:0.03}),sp=A('Screen Position'),ad=A('Add'),sc=A('Scene Color');
  L(t,tm,'A','Time');L(tm,v,'Y');L(v,to,'Offset');L(to,g,'UV');L(g,sb,'A');L(sb,m,'A');L(sp,ad,'A');L(m,ad,'B');L(ad,sc,'UV');L(sc,M,'base');
  N('Noise centered on 0 and scaled down = small sideways nudges.',m);});
+
+// ---- 9 Normal maps
+X(9,'nmapbricks','Normal map basics',1,{mesh:'sphere',lit:'lit',light:'orbit'},
+"A normal map stores a direction for every pixel, packed into a color: that's why it looks purple-blue. It doesn't change the shape at all. It tells the lighting which way each pixel faces, so the mortar lines catch the light as if they were carved in. Sample Texture 2D with Type set to Normal unpacks the colors into directions, and they go into the Fragment's Normal input. The light orbits so you can watch the edges light up and fall into shadow.",
+["Unplug the Normal wire: the ball goes back to smooth and flat-looking.","Set the normal sample's Type back to Default to see the raw purple colors as if they were a picture."],
+(A,L,N,M)=>{const to=A('Tiling And Offset',{Tiling:[2,2]}),tx=A('Sample Texture 2D',{},{tex:'bricks'}),nm=A('Sample Texture 2D',{},{tex:'n_bricks',type:'Normal'});L(to,tx,'UV');L(to,nm,'UV');L(tx,M,'base','RGBA');L(nm,M,'nrm','RGBA');
+ N('Type: Normal turns the purple map into directions.',nm);N('Same tiling for color and normal, so they line up.',to);});
+X(9,'nmapstrength','Normal Strength',1,{mesh:'sphere',lit:'lit',light:'orbit'},
+"Normal Strength scales how much a normal map tilts the surface. 0 flattens it completely, 1 leaves it unchanged, and higher values exaggerate the bumps. It's the quickest way to make one rock texture read as gentle pebbles or a jagged cliff.",
+["Scrub Strength between 0 and 4 and watch the rock go from smooth to craggy.","Swap the texture to Normal map: Rivets."],
+(A,L,N,M)=>{const nm=A('Sample Texture 2D',{},{tex:'n_rock',type:'Normal'}),ns=A('Normal Strength',{S:1.5}),c=A(...Q([0.55,0.52,0.5]));L(nm,ns,'In','RGBA');L(ns,M,'nrm');L(c,M,'base');N('Strength 1.5: bumps exaggerated.',ns);});
+X(9,'nheight','Bumps from any pattern',2,{mesh:'sphere',lit:'lit',light:'orbit'},
+"You don't need a normal-map texture. Normal From Height treats any grayscale value as height and works out the slopes, so bright reads as raised. Here One Minus of Voronoi makes each cell a dome, giving reptile scales. The same cells also tint the color.",
+["Remove the One Minus: now the cell borders are raised ridges instead.","Raise Strength to 0.15 for deep, chunky scales."],
+(A,L,N,M)=>{const vo=A('Voronoi',{CD:8}),om=A('One Minus'),nh=A('Normal From Height',{S:0.06}),a=A(...Q([0.1,0.3,0.2])),b=A(...Q([0.45,0.75,0.35])),l=A('Lerp');L(vo,om,'In','Out');L(om,nh,'In');L(nh,M,'nrm');L(a,l,'A');L(b,l,'B');L(om,l,'T');L(l,M,'base');
+ N('Height: bright cell centers become domes.',om);N('Height → slopes → a normal.',nh);});
+X(9,'nblend','Blending two normal maps',2,{mesh:'sphere',lit:'lit',light:'orbit'},
+"Normal Blend combines two normal maps so both sets of detail survive: here the brick pattern plus a rough rock surface on every brick. Adding plain colors would not work, because normals are directions; the blend adds their sideways tilts and keeps the result pointing outward.",
+["Raise the rock's Normal Strength to 1.5 for crumbling old bricks.","Plug only the rock map into Normal to see what the blend added."],
+(A,L,N,M)=>{const to=A('Tiling And Offset',{Tiling:[2,2]}),tx=A('Sample Texture 2D',{},{tex:'bricks'}),nb=A('Sample Texture 2D',{},{tex:'n_bricks',type:'Normal'}),nr=A('Sample Texture 2D',{},{tex:'n_rock',type:'Normal'}),ns=A('Normal Strength',{S:0.6}),bl=A('Normal Blend');
+ L(to,tx,'UV');L(to,nb,'UV');L(to,nr,'UV');L(nr,ns,'In','RGBA');L(nb,bl,'A','RGBA');L(ns,bl,'B');L(bl,M,'nrm');L(tx,M,'base','RGBA');N('Bricks + rough rock, both kept.',bl);});
+X(9,'nwater','Animated water surface',3,{mesh:'quad',lit:'lit',light:'orbit'},
+"Game water is usually a flat plane with moving normal maps. Two copies of a wave normal map scroll in different directions at different sizes; blending them makes the ripples shift and never visibly repeat. The orbiting light shows the glints dancing on the surface.",
+["Set both scroll speeds to 0 to see how static water looks.","Change Tiling on one layer to (6, 6) for small choppy waves on top of big swells."],
+(A,L,N,M)=>{const t=A('Time'),m1=A('Multiply',{B:0.05}),m2=A('Multiply',{B:-0.04}),v1=A('Vector 2'),v2=A('Vector 2'),to1=A('Tiling And Offset',{Tiling:[2,2]}),to2=A('Tiling And Offset',{Tiling:[3,3]}),w1=A('Sample Texture 2D',{},{tex:'n_waves',type:'Normal'}),w2=A('Sample Texture 2D',{},{tex:'n_waves',type:'Normal'}),bl=A('Normal Blend'),c=A(...Q([0.05,0.25,0.45]));
+ L(t,m1,'A','Time');L(t,m2,'A','Time');L(m1,v1,'X');L(m1,v1,'Y');L(m2,v2,'X');L(v2,to2,'Offset');L(v1,to1,'Offset');L(to1,w1,'UV');L(to2,w2,'UV');L(w1,bl,'A','RGBA');L(w2,bl,'B','RGBA');L(bl,M,'nrm');L(c,M,'base');
+ N('Two wave layers scrolling different ways.',bl);});
 
 /* ---------------- lessons: load, layout, UI ---------------- */
 const editNotes=new Set();
@@ -1732,7 +1786,7 @@ const NDOC={
 'View Direction':{s:'The direction from the surface toward the camera.',d:'Used with the normal for view-dependent effects such as Fresnel rims and fake reflections. Here it is normalized; in some Unity versions you need to Normalize it yourself.',p:{Out:'World-space view direction (Vector 3).'}},
 'Screen Position':{s:'Where the pixel is on the screen, 0 to 1.',d:'Unlike UV, this ignores the object: patterns made from it stay fixed on screen when the object moves. Good for scanlines, screen-space dithering and overlays.',p:{Out:'Screen position (x, y, 0, 1).'}},
 'Scene Color':{s:'What is behind the object, as a color.',d:'Reads the already-drawn scene behind a transparent surface at a screen position. Feed it the Screen Position shifted a little (by the normal, or by noise) and the background bends: that is refraction, used for glass, water, ice and heat haze. Here the "scene" is the colorful tiled backdrop you see behind transparent surfaces. In Unity URP, turn on Opaque Texture in the pipeline asset and set the material to Transparent, or Scene Color returns black.',p:{UV:'Where on screen to read. Defaults to Screen Position.',Out:'The scene color there.'},tip:'Plug its output into Base Color or Emission with Material set to Unlit, so the background is not lit twice.'},
-'Sample Texture 2D':{s:'Reads a texture at a UV coordinate.',d:'Looks up the color of an image at the given UV. Change the UV going in to tile, scroll, distort or pixelate the texture. RGBA is the full color; R, G, B and A are single channels.',p:{UV:'Where to read the texture. Defaults to the mesh UV.',RGBA:'The full color.',R:'Red channel.',G:'Green channel.',B:'Blue channel.',A:'Alpha channel.'},tip:'Pick a built-in texture or upload your own in the node.'},
+'Sample Texture 2D':{s:'Reads a texture at a UV coordinate.',d:'Looks up the color of an image at the given UV. Change the UV going in to tile, scroll, distort or pixelate the texture. RGBA is the full color; R, G, B and A are single channels. Set Type to Normal for normal maps: the purple-blue colors are unpacked into directions (color × 2 − 1) ready for the Fragment Normal input. In Unity, also set the texture\'s Texture Type to Normal map in its import settings.',p:{UV:'Where to read the texture. Defaults to the mesh UV.',RGBA:'The full color.',R:'Red channel.',G:'Green channel.',B:'Blue channel.',A:'Alpha channel.'},tip:'Pick a built-in texture or upload your own in the node.'},
 'Absolute':{s:'Makes negative values positive.',d:'abs(x). Turns a −1…1 wave into a 0…1 bounce, and |x − center| measures how far you are from a center line, the basis of rings and outlines.',f:'Out = |In|'},
 'Negate':{s:'Flips the sign.',f:'Out = −In'},
 'One Minus':{s:'1 minus the input: flips a 0–1 mask.',d:'Turns black into white and white into black for masks in the 0–1 range. Very common after Step or Distance.',f:'Out = 1 − In'},
@@ -1794,11 +1848,14 @@ const NDOC={
 'Contrast':{s:'Pushes colors away from or toward middle gray.',p:{C:'1 = unchanged, above 1 = more contrast.'}},
 'Hue':{s:'Rotates a color around the color wheel.',d:'Offset is in degrees: 120 turns red into green. Feed it Time × speed for a rainbow cycle.',p:{O:'Degrees to rotate.'}},
 'Blend':{s:'Blends Blend onto Base with a Photoshop-style mode.',d:'Choose Multiply, Screen, Overlay, Add, Subtract, Lighten, Darken or Difference. Opacity fades the effect in.',p:{Base:'The bottom layer.',Bl:'The layer on top.',Op:'Strength of the blend, 0 to 1.'}},
+'Normal From Height':{s:'Turns a grayscale height into a normal: bumps from any pattern.',d:'Measures how fast the height changes across the surface and tilts the normal against that slope, so bright areas read as raised. Feed it noise, Voronoi or a shape and plug the result into the Fragment Normal input. It works from neighbouring pixels, so very fine patterns look slightly blocky; Unity\'s version does the same.',p:{In:'Height, usually 0 to 1.',S:'How steep the bumps look. This simulator measures slopes per UV unit, so useful values are around 0.01–0.2 (Unity\'s scale differs).',Out:'Tangent-space normal.'},tip:'Pair it with Graph Settings → Light: Orbiting to see the bumps catch the light.'},
+'Normal Strength':{s:'Makes a normal map flatter or stronger.',d:'Scales the sideways part of a tangent-space normal. 0 is completely flat, 1 unchanged, above 1 exaggerated.',f:'Out = (In.xy × Strength, lerp(1, In.z, saturate(Strength)))'},
+'Normal Blend':{s:'Combines two normal maps into one.',d:'Adds the sideways tilt of both so the details of each survive: bricks plus a rough stone layer, or two water layers scrolling in different directions.',f:'Out = normalize(A.xy + B.xy, A.z × B.z)'},
 'Comparison':{s:'Compares A and B: 1 if true, 0 if false.',d:'Pick the test (Equal, Less, Greater…) in the node. Feed the result into a Branch.'},
 'Branch':{s:'Picks True or False based on Predicate.',d:'If Predicate is above 0.5 (true), outputs True, otherwise False. Lerp with a 0/1 mask does the same and is usually cheaper on GPUs.',f:'Out = Predicate ? True : False'},
 'Preview':{s:'Passes the value through and shows a preview.',d:'Does nothing to the data. Use it to see an intermediate result or tidy up long wires.'},
 'Sticky Note':{s:'A note for explaining your graph. It does nothing to the shader.',d:'Tap Edit on the note to write in it.'},
-'Master':{s:'The Fragment output: what the surface finally looks like.',d:'Base Color is lit by the light (in Lit mode). Emission is added on top and glows in the dark. Alpha controls transparency when Surface is Transparent, and clipping when Alpha Clipping is on: pixels with Alpha below the Alpha Clip Threshold are discarded.',p:{base:'Surface color.',emi:'Self-lit glow, added on top.',alpha:'Opacity (Transparent surface or Alpha Clipping).',clip:'Alpha below this is cut away when Alpha Clipping is on.'}}
+'Master':{s:'The Fragment output: what the surface finally looks like.',d:'Base Color is lit by the light (in Lit mode). Normal (Tangent Space) bends the lighting per pixel: plug a normal map or Normal From Height into it to fake bumps and grooves. It only shows when Material is Lit, and best with Graph Settings → Light set to Orbiting. Emission is added on top and glows in the dark. Alpha controls transparency when Surface is Transparent, and clipping when Alpha Clipping is on: pixels with Alpha below the Alpha Clip Threshold are discarded.',p:{base:'Surface color.',nrm:'Per-pixel surface direction in tangent space: X along U, Y along V, Z straight out. (0, 0, 1) means flat.',emi:'Self-lit glow, added on top.',alpha:'Opacity (Transparent surface or Alpha Clipping).',clip:'Alpha below this is cut away when Alpha Clipping is on.'}}
 };
 const DIMN={1:'Float',2:'Vector 2',3:'Vector 3',4:'Vector 4',dyn:'Dynamic'};
 const nrefEl=$('#nrefm');let nrefUses=null,nrefCur=null;
