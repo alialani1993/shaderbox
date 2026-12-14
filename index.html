@@ -1152,7 +1152,7 @@ function makeGraph(g,set){const prev=S;const st=newState();Object.assign(st.sett
   try{const M=A('Master');g(A,L,N,M);}finally{S=prev;}return st;}
 const SPL=(A,L)=>{const uv=A('UV'),s=A('Split');L(uv,s,'In');return s;};
 const DIST=(A,L)=>{const uv=A('UV'),d=A('Distance',{B:[0.5,0.5]});L(uv,d,'A');return d;};
-const DAILY=[];
+const LEGACY=[];let BASIC;
 (function(){
   const COL={red:['#FF0000',[1,0,0]],green:['#00FF00',[0,1,0]],blue:['#0000FF',[0,0,1]],yellow:['#FFFF00',[1,1,0]],cyan:['#00FFFF',[0,1,1]],magenta:['#FF00FF',[1,0,1]],orange:['#FF8000',[1,0.5,0]],purple:['#8000FF',[0.5,0,1]],white:['#FFFFFF',[1,1,1]],black:['#000000',[0,0,0]],sky:['#0080FF',[0,0.5,1]]};
   const cn=k=>`${k} (${COL[k][0]})`,QC=k=>Q(COL[k][1]),cap=s=>s[0].toUpperCase()+s.slice(1);
@@ -1322,26 +1322,207 @@ const DAILY=[];
   // deterministic shuffle → one fixed challenge per calendar day
   let s=20261213>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
   const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  BASIC=fams.map(a=>a.slice());
   fams.forEach(shuf);
-  while(DAILY.length<366){for(const a of shuf(fams.slice())){if(a.length&&DAILY.length<366)DAILY.push(a.shift());}}
+  while(LEGACY.length<366){for(const a of shuf(fams.slice())){if(a.length&&LEGACY.length<366)LEGACY.push(a.shift());}}
 })();
+// ---- game-effect challenges (added Dec 2026). Days a visitor already played keep their original challenge.
+const VFX=[];
+(function(){
+  const H=c=>toHex(c).toUpperCase(),CN=(n,c)=>`${n} (${H(c)})`,QQ=c=>Q(c);
+  const fams=[];const fam=()=>{const a=[];fams.push(a);return (id,title,lvl,set,prompt,hints,g)=>a.push({id:'fx-'+id,title,lvl,set:Object.assign({mesh:'quad'},set),prompt,hints,g,fx:true});};
+  const black=(A,M)=>A.v(M,'base',[0,0,0]);
+  // scrolling UV: Tiling And Offset with Offset = (Time × sx, Time × sy)
+  const scrollUV=(A,L,sx,sy,tile)=>{const t=A('Time'),v=A('Vector 2'),to=A('Tiling And Offset',tile?{Tiling:tile}:{});
+    if(sx){const m=A('Multiply',{B:sx});L(t,m,'A','Time');L(m,v,'X');}if(sy){const m=A('Multiply',{B:sy});L(t,m,'A','Time');L(m,v,'Y');}L(v,to,'Offset');return to;};
+  const sstep=(A,L,src,e1,e2,o)=>{const s=A('Smoothstep',{E1:e1,E2:e2});L(src,s,'In',o);return s;};
+  const mul=(A,L,a,b,ao,bo)=>{const m=A('Multiply');L(a,m,'A',ao);L(b,m,'B',bo);return m;};
+  const mulK=(A,L,a,k,ao)=>{const m=A('Multiply',{B:k});L(a,m,'A',ao);return m;};
+  let f;
+
+  // 1 flames
+  f=fam();const FP=[['Campfire',[0.9,0.18,0],[1,0.82,0.3]],['Blue spirit',[0.1,0.3,1],[0.75,0.95,1]],['Fel green',[0.13,0.7,0],[0.85,1,0.4]],['Arcane',[0.5,0,0.9],[1,0.7,1]]];
+  for(const [nm,co,cc] of FP)for(const sp of [0.8,1.6])for(const k of [0.8,1.2]){
+    f(`flame-${nm}-${sp}-${k}`,`${nm} flames, ${sp>1?'roaring':'calm'}, ${k<1?'tall':'short'}`,3,{},
+      `A stylized flame. Gradient Noise (Scale 6) scrolls upward: Tiling And Offset with Offset Y = Time × −${sp}. Multiply it by a side fade, 1 − |U − 0.5| × 2.2, then Subtract V × ${k} so it narrows toward the top. Outline = Smoothstep(0.1, 0.3) of that; hot core = Smoothstep(0.3, 0.6). Lerp from ${CN('outer',co)} to ${CN('core',cc)} by the core mask, multiply by the outline, and plug into Emission. Base Color black.`,
+      ['Time × −'+sp+' → Vector 2 Y → Tiling And Offset Offset → Gradient Noise UV.',`Side fade: U − 0.5 → Absolute → × 2.2 → One Minus; multiply the noise by it. Then Subtract G × ${k}.`,'Two Smoothsteps read the same value: (0.1, 0.3) for the outline, (0.3, 0.6) for the core.'],
+      (A,L,N,M)=>{const to=scrollUV(A,L,0,-sp),g=A('Gradient Noise',{Scale:6});L(to,g,'UV');const s=SPL(A,L),u5=A('Subtract',{B:0.5});L(s,u5,'A','R');const ua=A('Absolute');L(u5,ua,'In');const u2=mulK(A,L,ua,2.2),sf=A('One Minus');L(u2,sf,'In');const gn=mul(A,L,g,sf);const mv=mulK(A,L,s,k,'G'),sh=A('Subtract');L(gn,sh,'A');L(mv,sh,'B');
+        const o=sstep(A,L,sh,0.1,0.3),c=sstep(A,L,sh,0.3,0.6),a=A(...QQ(co)),b=A(...QQ(cc)),l=A('Lerp');L(a,l,'A');L(b,l,'B');L(c,l,'T');L(mul(A,L,l,o),M,'emi');black(A,M);});}
+
+  // 2 flickering light
+  f=fam();const TP=[['Torch',[1,0.55,0.15]],['Candle',[1,0.85,0.45]],['Magic',[0.3,0.9,1]],['Cursed',[0.4,1,0.3]]];
+  for(const [nm,c] of TP)for(const r of [4,8])for(const p of [2,4]){
+    f(`flick-${nm}-${r}-${p}`,`${nm} light flicker, ${r>4?'fast':'slow'}, ${p>2?'tight':'soft'}`,2,{},
+      `A flickering light. Glow = (1 − distance from the center × 2), Saturate, Power ${p}. Flicker = Gradient Noise (Scale 1) read at UV (Time × ${r}, 0), then × 0.8 + 0.6. Emission = glow × flicker × ${CN(nm.toLowerCase(),c)}. Base Color black.`,
+      ['Glow: Distance from (0.5, 0.5) → × 2 → One Minus → Saturate → Power.',`Flicker: Time × ${r} into a Vector 2's X (Y stays 0), into Gradient Noise UV (Scale 1). Then Multiply 0.8 and Add 0.6.`,'Multiply glow, flicker and the Color together.'],
+      (A,L,N,M)=>{const d=DIST(A,L),m=mulK(A,L,d,2),om=A('One Minus'),sat=A('Saturate'),pw=A('Power',{B:p});L(m,om,'In');L(om,sat,'In');L(sat,pw,'A');
+        const t=A('Time'),tr=mulK(A,L,t,r,'Time'),v=A('Vector 2'),g=A('Gradient Noise',{Scale:1});L(tr,v,'X');L(v,g,'UV');const g8=mulK(A,L,g,0.8),fl=A('Add',{B:0.6});L(g8,fl,'A');
+        const cc=A(...QQ(c));L(mul(A,L,mul(A,L,pw,fl),cc),M,'emi');black(A,M);});}
+
+  // 3 lightning
+  f=fam();const LP=[['Electric blue',[0.4,0.7,1]],['Storm purple',[0.75,0.45,1]],['Thunder yellow',[1,0.95,0.4]]];
+  for(const [nm,c] of LP)for(const amp of [0.3,0.5])for(const r of [6,12]){
+    f(`bolt-${nm}-${amp}-${r}`,`${nm} lightning, ${amp>0.3?'wild':'tight'}, ${r>6?'crackling':'flashing'}`,3,{},
+      `A vertical lightning bolt that jumps ${r} times a second. Make a Vector 2 with X = Floor(Time × ${r}) × 0.37 and Y = V, and feed it to Gradient Noise (Scale 6). Offset = (noise − 0.5) × ${amp}. Distance from the bolt = |U − 0.5 − offset|. Bolt = (1 − distance × 15), Saturate, Power 3, × ${CN('color',c)}, into Emission. Base Color black.`,
+      ['Time × '+r+' → Floor → × 0.37 into Vector 2 X; V (G of a split UV) into Y.','Subtract 0.5 from U, then Subtract the offset, then Absolute.','× 15 → One Minus → Saturate → Power 3 → × Color.'],
+      (A,L,N,M)=>{const s=SPL(A,L),t=A('Time'),tr=mulK(A,L,t,r,'Time'),fl=A('Floor');L(tr,fl,'In');const fx=mulK(A,L,fl,0.37),v=A('Vector 2');L(fx,v,'X');L(s,v,'Y','G');
+        const g=A('Gradient Noise',{Scale:6});L(v,g,'UV');const c5=A('Subtract',{B:0.5});L(g,c5,'A');const off=mulK(A,L,c5,amp);const u5=A('Subtract',{B:0.5});L(s,u5,'A','R');
+        const dx=A('Subtract');L(u5,dx,'A');L(off,dx,'B');const ab=A('Absolute');L(dx,ab,'In');const m15=mulK(A,L,ab,15),om=A('One Minus'),sat=A('Saturate'),pw=A('Power',{B:3});L(m15,om,'In');L(om,sat,'In');L(sat,pw,'A');
+        L(mul(A,L,pw,A(...QQ(c))),M,'emi');black(A,M);});}
+
+  // 4 ocean waves
+  f=fam();const WP=[['Tropical',[0.56,0.85,1],[0,0.5,0.7]],['Sunset',[1,0.6,0.4],[0.1,0.2,0.4]],['Night',[0.05,0.06,0.2],[0.05,0.3,0.4]]];
+  for(const [nm,sky,wat] of WP)for(const fq of [12,20])for(const amp of [0.03,0.06]){
+    f(`wave-${nm}-${fq}-${amp}`,`${nm} waves, ${fq>12?'choppy':'rolling'}, ${amp>0.03?'big':'gentle'}`,3,{},
+      `A side view of the sea. Wave height = 0.55 + ${amp} × sin(U × ${fq} + Time × 2). Water is below the wave line (Step with Edge = V, In = wave height). Lerp ${CN('sky',sky)} to ${CN('water',wat)} by that. Foam = 1 − Smoothstep(0, 0.02, |V − wave height|); Lerp the result toward white by the foam. Into Base Color.`,
+      ['U × '+fq+' + Time × 2 → Sine → × '+amp+' → + 0.55 = wave height.','Step(Edge = V, In = height) is 1 under the line.','|V − height| → Smoothstep(0, 0.02) → One Minus = the foam line.'],
+      (A,L,N,M)=>{const s=SPL(A,L),uf=mulK(A,L,s,fq,'R'),t=A('Time'),t2=mulK(A,L,t,2,'Time'),ad=A('Add');L(uf,ad,'A');L(t2,ad,'B');const sn=A('Sine');L(ad,sn,'In');const sa=mulK(A,L,sn,amp),wy=A('Add',{B:0.55});L(sa,wy,'A');
+        const st=A('Step');L(s,st,'Edge','G');L(wy,st,'In');const a=A(...QQ(sky)),b=A(...QQ(wat)),l=A('Lerp');L(a,l,'A');L(b,l,'B');L(st,l,'T');
+        const dv=A('Subtract');L(s,dv,'A','G');L(wy,dv,'B');const ab=A('Absolute');L(dv,ab,'In');const fo=sstep(A,L,ab,0,0.02),om=A('One Minus');L(fo,om,'In');
+        const w=A(...QQ([1,1,1])),l2=A('Lerp');L(l,l2,'A');L(w,l2,'B');L(om,l2,'T');L(l2,M,'base');});}
+
+  // 5 wind streaks
+  f=fam();const SK=[['Day',[0.36,0.66,0.94]],['Dusk',[0.94,0.55,0.36]],['Storm',[0.3,0.35,0.4]]];
+  for(const [nm,sky] of SK)for(const sp of [0.5,1.2])for(const ty of [10,20]){
+    f(`wind-${nm}-${sp}-${ty}`,`${nm} wind gusts, ${sp>1?'strong':'light'}, ${ty>10?'thin':'wide'}`,2,{},
+      `Wind streaks blowing left to right. Stretch the UV with Tiling (2, ${ty}) and Offset X = Time × −${sp}, feed it to Gradient Noise (Scale 3), then Smoothstep(0.62, 0.75). Lerp from ${CN('sky',sky)} to white by that, into Base Color.`,
+      ['Time × −'+sp+' → Vector 2 X → Tiling And Offset (Tiling 2, '+ty+').','Gradient Noise Scale 3 → Smoothstep(0.62, 0.75) → Lerp T.'],
+      (A,L,N,M)=>{const to=scrollUV(A,L,-sp,0,[2,ty]),g=A('Gradient Noise',{Scale:3});L(to,g,'UV');const ss=sstep(A,L,g,0.62,0.75),a=A(...QQ(sky)),w=A(...QQ([1,1,1])),l=A('Lerp');L(a,l,'A');L(w,l,'B');L(ss,l,'T');L(l,M,'base');});}
+
+  // 6 sword slash
+  f=fam();const SP=[['Steel',[0.9,0.95,1]],['Flame',[1,0.4,0.1]],['Holy',[1,0.82,0.3]],['Venom',[0.4,1,0.3]]];
+  for(const [nm,c] of SP)for(const sp of [0.7,1.4])for(const rad of [0.6,0.75]){
+    f(`slash-${nm}-${sp}-${rad}`,`${nm} sword slash, ${sp>1?'fast':'heavy'}, ${rad>0.6?'wide':'close'}`,3,{},
+      `A sword swipe that sweeps around in a circle and leaves a fading trail. With Polar Coordinates, R is the radius and G the angle. Ring = 1 − Saturate(|R − ${rad}| / 0.06). Sweep = Fraction(Time × ${sp}). Angle a = G + 0.5. Trail = (1 − Saturate((Sweep − a) / 0.35)) × Step(Edge = a, In = Sweep). Emission = Ring × Trail × ${CN('color',c)}. Base Color black.`,
+      ['Polar Coordinates → Split. R → Subtract '+rad+' → Absolute → Divide 0.06 → Saturate → One Minus = Ring.','Time × '+sp+' → Fraction = Sweep. G + 0.5 = a.','(Sweep − a) → Divide 0.35 → Saturate → One Minus, times Step(Edge a, In Sweep). Then Ring × Trail × Color.'],
+      (A,L,N,M)=>{const p=A('Polar Coordinates'),s=A('Split');L(p,s,'In');const sr=A('Subtract',{B:rad});L(s,sr,'A','R');const ab=A('Absolute');L(sr,ab,'In');const dv=A('Divide',{B:0.06});L(ab,dv,'A');const sat=A('Saturate');L(dv,sat,'In');const ring=A('One Minus');L(sat,ring,'In');
+        const t=A('Time'),ts=mulK(A,L,t,sp,'Time'),sw=A('Fraction');L(ts,sw,'In');const a=A('Add',{B:0.5});L(s,a,'A','G');const d=A('Subtract');L(sw,d,'A');L(a,d,'B');const u=A('Divide',{B:0.35});L(d,u,'A');const s2=A('Saturate');L(u,s2,'In');const fd=A('One Minus');L(s2,fd,'In');
+        const st=A('Step');L(a,st,'Edge');L(sw,st,'In');const tr=mul(A,L,fd,st);L(mul(A,L,mul(A,L,ring,tr),A(...QQ(c))),M,'emi');black(A,M);});}
+
+  // 7 shockwave
+  f=fam();const KP=[['Blue',[0.3,0.7,1]],['Red',[1,0.3,0.2]],['White',[1,1,1]],['Purple',[0.7,0.4,1]]];
+  for(const [nm,c] of KP)for(const sp of [0.5,1])for(const w of [0.02,0.05]){
+    f(`shock-${nm}-${sp}-${w}`,`${nm} shockwave, ${sp>0.5?'quick':'slow'}, ${w>0.02?'thick':'thin'}`,2,{},
+      `An expanding ring that fades as it grows, repeating. Phase = Fraction(Time × ${sp}). Radius = Phase × 0.5. Ring = 1 − Saturate(|distance from center − Radius| / ${w}). Emission = Ring × (1 − Phase) × ${CN('color',c)}. Base Color black.`,
+      ['Time × '+sp+' → Fraction = Phase. Phase × 0.5 = Radius.','Distance from (0.5, 0.5) − Radius → Absolute → Divide '+w+' → Saturate → One Minus.','Multiply by One Minus of Phase, then by the Color.'],
+      (A,L,N,M)=>{const t=A('Time'),ts=mulK(A,L,t,sp,'Time'),ph=A('Fraction');L(ts,ph,'In');const r=mulK(A,L,ph,0.5);const d=DIST(A,L),sb=A('Subtract');L(d,sb,'A');L(r,sb,'B');const ab=A('Absolute');L(sb,ab,'In');const dv=A('Divide',{B:w});L(ab,dv,'A');const sat=A('Saturate');L(dv,sat,'In');const ring=A('One Minus');L(sat,ring,'In');
+        const fd=A('One Minus');L(ph,fd,'In');L(mul(A,L,mul(A,L,ring,fd),A(...QQ(c))),M,'emi');black(A,M);});}
+
+  // 8 shield bubble
+  f=fam();const BP=[['Cyan',[0.3,0.9,1]],['Gold',[1,0.8,0.3]],['Red',[1,0.3,0.3]],['Green',[0.3,1,0.5]]];
+  for(const [nm,c] of BP)for(const p of [2,4])for(const n of [20,40]){
+    f(`shield-${nm}-${p}-${n}`,`${nm} energy shield, rim ${p}, ${n} bands`,3,{mesh:'sphere',surface:'transparent'},
+      `A see-through energy shield (Surface is Transparent). Rim = Fresnel Effect (Power ${p}). Bands = Step(Edge 0.5, In = Fraction(Position Y × ${n} + Time)) × 0.25. Total = Rim + Bands. Emission = Total × ${CN('color',c)}, Alpha = Total. Base Color black.`,
+      ['Position → Split → G × '+n+' → Add Time → Fraction → Step (Edge 0.5) → × 0.25.','Add the Fresnel. Use that sum for Alpha and, times the Color, for Emission.'],
+      (A,L,N,M)=>{const fr=A('Fresnel Effect',{P:p}),po=A('Position'),s=A('Split');L(po,s,'In');const gy=mulK(A,L,s,n,'G'),t=A('Time'),ad=A('Add');L(gy,ad,'A');L(t,ad,'B','Time');const fx=A('Fraction');L(ad,fx,'In');const st=A('Step',{Edge:0.5});L(fx,st,'In');const b=mulK(A,L,st,0.25);
+        const tot=A('Add');L(fr,tot,'A');L(b,tot,'B');L(mul(A,L,tot,A(...QQ(c))),M,'emi');L(tot,M,'alpha');black(A,M);});}
+
+  // 9 rising sparkles
+  f=fam();const HP=[['Healing',[0.3,1,0.4]],['Mana',[0.3,0.6,1]],['Gold buff',[1,0.8,0.2]],['Poison',[0.7,0.3,1]]];
+  for(const [nm,c] of HP)for(const cd of [2,3])for(const sp of [0.3,0.6]){
+    f(`spark-${nm}-${cd}-${sp}`,`${nm} sparkles, ${cd>2?'dense':'sparse'}, ${sp>0.3?'quick':'drifting'}`,2,{},
+      `Glowing specks rising and fading out near the top, like a buff aura. Tiling And Offset (4, 4) with Offset Y = Time × −${sp}, into Voronoi (Cell Density ${cd}, Angle Offset 3). Dots = (1 − Voronoi Out) to the Power 14. Emission = Dots × (1 − V) × ${CN('color',c)}. Base Color black.`,
+      ['Time × −'+sp+' → Vector 2 Y → Tiling And Offset (4, 4) Offset → Voronoi UV.','Voronoi Out → One Minus → Power 14 = dots.','Fade toward the top: One Minus of V. Multiply dots × fade × Color.'],
+      (A,L,N,M)=>{const to=scrollUV(A,L,0,-sp,[4,4]),vo=A('Voronoi',{CD:cd,AO:3});L(to,vo,'UV');const om=A('One Minus');L(vo,om,'In','Out');const pw=A('Power',{B:14});L(om,pw,'A');const s=SPL(A,L),fd=A('One Minus');L(s,fd,'In','G');
+        L(mul(A,L,mul(A,L,pw,fd),A(...QQ(c))),M,'emi');black(A,M);});}
+
+  // 10 poison smoke
+  f=fam();const PP=[['Toxic',[0.4,0.9,0.2]],['Shadow',[0.55,0.3,0.7]],['Ash',[0.65,0.65,0.65]],['Blood',[0.7,0.1,0.15]]];
+  for(const [nm,c] of PP)for(const sp of [0.1,0.25])for(const e of [0.5,0.65]){
+    f(`smoke-${nm}-${sp}-${e}`,`${nm} smoke, ${sp>0.1?'billowing':'lingering'}, ${e>0.5?'wispy':'thick'}`,2,{surface:'transparent'},
+      `Drifting smoke (Surface is Transparent). Tiling And Offset with Offset = (Time × 0.05, Time × −${sp}). Two octaves: Gradient Noise Scale 4 plus 0.5 × Gradient Noise Scale 9 (same UV). Alpha = Smoothstep(${e}, 1.0) of the sum. Base Color ${CN('smoke',c)}.`,
+      ['Offset X = Time × 0.05 and Y = Time × −'+sp+' (two Multiplies into one Vector 2).','Add the two noises (the second × 0.5), then Smoothstep('+e+', 1.0) into Alpha.'],
+      (A,L,N,M)=>{const to=scrollUV(A,L,0.05,-sp),g1=A('Gradient Noise',{Scale:4}),g2=A('Gradient Noise',{Scale:9});L(to,g1,'UV');L(to,g2,'UV');const h=mulK(A,L,g2,0.5),ad=A('Add');L(g1,ad,'A');L(h,ad,'B');
+        L(sstep(A,L,ad,e,1.0),M,'alpha');L(A(...QQ(c)),M,'base');});}
+
+  // 11 ice crystal
+  f=fam();const IP=[['Glacier',[0.45,0.75,1]],['Frost',[0.6,0.85,0.85]]];
+  for(const [nm,ic] of IP)for(const cd of [4,6,8])for(const p of [2,4]){
+    f(`ice-${nm}-${cd}-${p}`,`${nm} crystal, ${cd} facets across, ${p>2?'thin':'thick'} glow`,2,{mesh:'sphere',lit:'lit'},
+      `A faceted ice crystal with a cold glow. Each Voronoi cell (Cell Density ${cd}) is one facet: Base Color = Lerp(${CN('ice',ic)}, white, Voronoi Cells). Emission = Fresnel Effect (Power ${p}) × light blue (#80CCFF).`,
+      ['Voronoi has a Cells output: a random 0–1 value per cell. Use it as Lerp T.','Fresnel × a light blue Color into Emission gives the cold rim.'],
+      (A,L,N,M)=>{const vo=A('Voronoi',{CD:cd}),a=A(...QQ(ic)),w=A(...QQ([1,1,1])),l=A('Lerp');L(a,l,'A');L(w,l,'B');L(vo,l,'T','Cells');L(l,M,'base');
+        const fr=A('Fresnel Effect',{P:p});L(mul(A,L,fr,A(...QQ([0.5,0.8,1]))),M,'emi');});}
+
+  // 12 hit flash
+  f=fam();const DP=[['Slime',[0.3,0.7,0.3]],['Knight',[0.35,0.45,0.65]],['Goblin',[0.6,0.5,0.2]]];
+  for(const [nm,bc] of DP)for(const [fn,fc] of [['white',[1,1,1]],['red',[1,0.2,0.2]]])for(const r of [0.5,1]){
+    f(`hit-${nm}-${fn}-${r}`,`${nm} hit flash, ${fn}, ${r>0.5?'every second':'every 2 seconds'}`,2,{mesh:'sphere',lit:'lit'},
+      `A character taking damage: it flashes ${fn} and fades back. Flash = Saturate(1 − Fraction(Time × ${r}) × 4). Base Color = Lerp(${CN('body',bc)}, ${CN(fn,fc)}, Flash).`,
+      ['Time × '+r+' → Fraction → × 4 → One Minus → Saturate = Flash.','Lerp the body color to the flash color by Flash.'],
+      (A,L,N,M)=>{const t=A('Time'),ts=mulK(A,L,t,r,'Time'),fx=A('Fraction');L(ts,fx,'In');const m4=mulK(A,L,fx,4),om=A('One Minus');L(m4,om,'In');const sat=A('Saturate');L(om,sat,'In');
+        const a=A(...QQ(bc)),b=A(...QQ(fc)),l=A('Lerp');L(a,l,'A');L(b,l,'B');L(sat,l,'T');L(l,M,'base');});}
+
+  // 13 portal
+  f=fam();const OP=[['Void',[0.6,0.2,1]],['Nature',[0.2,1,0.5]],['Inferno',[1,0.5,0.1]],['Frost',[0.2,0.4,1]]];
+  for(const [nm,c] of OP)for(const st of [8,-8])for(const sp of [-0.6,-1.2]){
+    f(`portal-${nm}-${st}-${sp}`,`${nm} portal, ${st>0?'clockwise':'counter-clockwise'}, ${sp<-1?'fast':'slow'}`,3,{},
+      `A swirling portal. Twirl (Strength ${st}) → Polar Coordinates → Tiling And Offset (Tiling 3, 2) with Offset X = Time × ${sp} → Gradient Noise (Scale 4). Disc = 1 − Smoothstep(0.3, 0.48, distance from center); Core = 1 − Smoothstep(0, 0.12, distance). Emission = noise × ${CN('color',c)} × Disc + Core. Base Color black.`,
+      ['UV chain: Twirl → Polar Coordinates → Tiling And Offset → Gradient Noise UV.','Distance from (0.5, 0.5) feeds both Smoothsteps; One Minus each.','noise × Color × Disc, then Add Core.'],
+      (A,L,N,M)=>{const tw=A('Twirl',{S:st}),p=A('Polar Coordinates');L(tw,p,'UV');const t=A('Time'),tm=mulK(A,L,t,sp,'Time'),v=A('Vector 2');L(tm,v,'X');const to=A('Tiling And Offset',{Tiling:[3,2]});L(p,to,'UV');L(v,to,'Offset');
+        const g=A('Gradient Noise',{Scale:4});L(to,g,'UV');const d=DIST(A,L),s1=sstep(A,L,d,0.3,0.48),o1=A('One Minus');L(s1,o1,'In');const s2=sstep(A,L,d,0,0.12),o2=A('One Minus');L(s2,o2,'In');
+        const m=mul(A,L,mul(A,L,g,A(...QQ(c))),o1),ad=A('Add');L(m,ad,'A');L(o2,ad,'B');L(ad,M,'emi');black(A,M);});}
+
+  // 14 river
+  f=fam();const RP=[['River',[0.05,0.3,0.6],[0.2,0.7,0.9]],['Swamp',[0.15,0.3,0.15],[0.4,0.6,0.4]],['Lagoon',[0,0.35,0.4],[0.3,0.9,0.8]]];
+  for(const [nm,dp,sh] of RP)for(const sp of [0.3,0.6])for(const cd of [3,5]){
+    f(`river-${nm}-${sp}-${cd}`,`${nm} flow, ${sp>0.3?'rapid':'lazy'}, ${cd>3?'busy':'calm'} foam`,2,{},
+      `Top-down flowing water with foam. Tiling And Offset (2, 4) with Offset Y = Time × −${sp} into Voronoi (Cell Density ${cd}, Angle Offset = Time). Foam = Smoothstep(0.6, 0.75) of Voronoi Out. Water = Lerp(${CN('deep',dp)}, ${CN('shallow',sh)}, U). Base Color = Lerp(Water, white, Foam).`,
+      ['Time × −'+sp+' → Vector 2 Y → Tiling And Offset (2, 4) → Voronoi UV. Time also goes into Angle Offset.','Smoothstep(0.6, 0.75) on Voronoi Out picks the cell borders as foam.','Two Lerps: deep → shallow by U, then toward white by foam.'],
+      (A,L,N,M)=>{const to=scrollUV(A,L,0,-sp,[2,4]),t=A('Time'),vo=A('Voronoi',{CD:cd});L(to,vo,'UV');L(t,vo,'AO','Time');const fo=sstep(A,L,vo,0.6,0.75,'Out');const s=SPL(A,L),a=A(...QQ(dp)),b=A(...QQ(sh)),l=A('Lerp');L(a,l,'A');L(b,l,'B');L(s,l,'T','R');
+        const w=A(...QQ([1,1,1])),l2=A('Lerp');L(l,l2,'A');L(w,l2,'B');L(fo,l2,'T');L(l2,M,'base');});}
+
+  // 15 health bar
+  f=fam();const HB=[['Health',[1,0.2,0.2],[0.2,0.9,0.3]],['Mana',[0.5,0.2,0.9],[0.3,0.9,1]],['Stamina',[1,0.45,0],[1,0.9,0.2]]];
+  for(const [nm,lo,hi] of HB)for(const h of [0.25,0.15])for(const sp of [1,2]){
+    f(`bar-${nm}-${h}-${sp}`,`${nm} bar, ${h<0.2?'slim':'chunky'}, ${sp>1?'fast':'slow'} drain`,2,{},
+      `A game UI bar that drains and refills. Value = Remap(sin(Time × ${sp}), from (−1, 1) to (0.1, 0.95)). Fill = Step(Edge = U, In = Value). Fill color = Lerp(${CN('empty-ish',lo)}, ${CN('full',hi)}, Value). Bar = Lerp(dark gray #262626, fill color, Fill) × Rectangle (Width 0.9, Height ${h}). Into Base Color.`,
+      ['Time × '+sp+' → Sine → Remap (Out Min Max 0.1, 0.95) = Value.','Step(Edge U, In Value) fills from the left.','Lerp gray → fill color by Fill, then Multiply by the Rectangle.'],
+      (A,L,N,M)=>{const t=A('Time'),ts=mulK(A,L,t,sp,'Time'),sn=A('Sine');L(ts,sn,'In');const v=A('Remap',{OM:[0.1,0.95]});L(sn,v,'In');const s=SPL(A,L),st=A('Step');L(s,st,'Edge','R');L(v,st,'In');
+        const a=A(...QQ(lo)),b=A(...QQ(hi)),fc=A('Lerp');L(a,fc,'A');L(b,fc,'B');L(v,fc,'T');const g=A(...QQ([0.15,0.15,0.15])),l=A('Lerp');L(g,l,'A');L(fc,l,'B');L(st,l,'T');
+        const re=A('Rectangle',{W:0.9,H:h});L(mul(A,L,l,re),M,'base');});}
+
+  // 16 burning dissolve
+  f=fam();const EP=[['Fire',[1,0.45,0.1]],['Ice',[0.3,0.8,1]],['Acid',[0.4,1,0.2]]];
+  for(const [nm,ec] of EP)for(const sc of [15,40])for(const w of [0.04,0.08]){
+    f(`burn-${nm}-${sc}-${w}`,`${nm} burn-away, ${sc>15?'fine':'chunky'}, ${w>0.04?'wide':'thin'} edge`,3,{mesh:'sphere',lit:'lit',clip:true},
+      `An object burning away (Alpha Clipping is on). Threshold = Remap(Sine Time, to (0.1, 0.45)). Alpha = Step(Edge = Threshold, In = Simple Noise Scale ${sc}). Edge = Alpha − Step(Edge = Threshold + ${w}, In = noise). Emission = Edge × ${CN('edge color',ec)}. Leave Base Color at its default gray.`,
+      ['Sine Time → Remap (Out Min Max 0.1, 0.45) = Threshold.','Two Steps on the same noise, the second with Threshold + '+w+'. Subtract them for the glowing edge.','First Step into Alpha; edge × Color into Emission.'],
+      (A,L,N,M)=>{const nz=A('Simple Noise',{Scale:sc}),t=A('Time'),r=A('Remap',{OM:[0.1,0.45]});L(t,r,'In','Sine');const s1=A('Step');L(r,s1,'Edge');L(nz,s1,'In');const ad=A('Add',{B:w});L(r,ad,'A');const s2=A('Step');L(ad,s2,'Edge');L(nz,s2,'In');
+        const sb=A('Subtract');L(s1,sb,'A');L(s2,sb,'B');L(mul(A,L,sb,A(...QQ(ec))),M,'emi');L(s1,M,'alpha');});}
+
+  let s=777123>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
+  const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  fams.forEach(shuf);const basic=BASIC.map(a=>shuf(a.slice()));
+    // two game effects, then one pattern drill, all year
+  let vq=[],bq=[];const next=(q,list)=>{if(!q.length){for(const a of shuf(list.slice()))if(a.length)q.push(a.shift());}return q.shift()||null;};
+  // spread the effects evenly over the year, starting the new sequence on Dec 14 (the day this calendar went live)
+  const nfx=fams.reduce((n,a)=>n+a.length,0),R=Math.min(1,nfx/366),seq=[];
+  for(let i=0;i<366;i++){const wantFx=Math.floor((i+1)*R)>Math.floor(i*R);seq.push(wantFx?(next(vq,fams)||next(bq,basic)):(next(bq,basic)||next(vq,fams)));}
+  for(let j=0;j<366;j++)VFX[(347+j)%366]=seq[j];
+})();
+const DAILY=VFX;
+const findCh=id=>DAILY.find(x=>x.id===id)||LEGACY.find(x=>x.id===id);
 const MDAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 
-const DKEY='sgsim.daily';const DS={solved:{},revealed:{},hints:{},best:{},graphs:{},done:{}};
+const DKEY='sgsim.daily';const DS={solved:{},revealed:{},hints:{},best:{},graphs:{},done:{},cid:{}};
 try{const o=JSON.parse(localStorage.getItem(DKEY)||'{}');for(const k in DS)Object.assign(DS[k],o[k]||{});}catch(_){}
 const saveDS=()=>{try{localStorage.setItem(DKEY,JSON.stringify(DS));}catch(_){}};
 const dkey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const keyDate=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d);};
-const chFor=k=>{const [y,m,d]=k.split('-').map(Number);return DAILY[m===2&&d===29?365:MDAYS.slice(0,m-1).reduce((a,b)=>a+b,0)+d-1];};
+const dayIdx=k=>{const [y,m,d]=k.split('-').map(Number);return m===2&&d===29?365:MDAYS.slice(0,m-1).reduce((a,b)=>a+b,0)+d-1;};
+const played=k=>!!(DS.solved[k]||DS.revealed[k]||DS.done[k]||DS.graphs[k]||Object.keys(DS.hints).some(h=>h.startsWith(k+':'))||Object.keys(DS.best).some(h=>h.startsWith(k+':')));
+// a day keeps whatever challenge this visitor first opened; untouched days use the new game-effects calendar
+const chFor=k=>{const i=dayIdx(k);if(DS.cid[k])return findCh(DS.cid[k])||DAILY[i];return played(k)?LEGACY[i]:DAILY[i];};
 const today=()=>dkey(new Date());
 function streak(){const d=new Date();let n=0;if(!DS.solved[dkey(d)])d.setDate(d.getDate()-1);while(DS.solved[dkey(d)]){n++;d.setDate(d.getDate()-1);}return n;}
 const niceDate=k=>keyDate(k).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
 const chalEl=$('#chal');let solArm=false;
-function startChallenge(k){if(k>today()){toast('That day\'s challenge is still locked');return;}const ch=chFor(k);const pre=S&&S.nodes.length?snap():null;const view=S?S.view:newState().view;
+function startChallenge(k){if(k>today()){toast('That day\'s challenge is still locked');return;}const ch=chFor(k);if(!DS.cid[k]){DS.cid[k]=ch.id;saveDS();}const pre=S&&S.nodes.length?snap():null;const view=S?S.view:newState().view;
   S=makeGraph(()=>{},ch.set);S.view=view;S.challenge={id:ch.id,date:k};S.nodes[0].x=300;S.nodes[0].y=80;
   try{const g=DS.graphs[k]&&JSON.parse(DS.graphs[k]);if(g&&validGraph(g)){S.nodes=g.nodes;S.edges=g.edges;S.nextId=g.nextId;Object.assign(S.settings,g.settings||{});toast('Loaded your saved solution for this day');}}catch(_){}sel.clear();selEdge=-1;editNotes.clear();
   syncSettings();showLesson();showChal();reindex();ver++;renderNodes();if(pre)pushUndo(pre);save();requestAnimationFrame(fit);}
-function showChal(){const c=S.challenge;if(!c){chalEl.hidden=true;updDot();return;}const ch=DAILY.find(x=>x.id===c.id);if(!ch){chalEl.hidden=true;return;}chalEl.hidden=false;solArm=false;
+function showChal(){const c=S.challenge;if(!c){chalEl.hidden=true;updDot();return;}const ch=findCh(c.id);if(!ch){chalEl.hidden=true;return;}chalEl.hidden=false;solArm=false;
   const isToday=c.date===today();$('#cdate').textContent=(isToday?'Daily challenge · ':'Past challenge · ')+niceDate(c.date);$('#cmint').textContent=ch.title;$('#ctitle').textContent=ch.title;
   const lv=$('#clvl');lv.textContent=LV[ch.lvl];lv.className='lv l'+ch.lvl;$('#cprompt').textContent=ch.prompt;
   const hk=c.date+':'+ch.id,nh=DS.hints[hk]||0;$('#chints').innerHTML=ch.hints.slice(0,nh).map((h,i)=>`<li><b>Hint ${i+1}.</b> ${esc(h)}</li>`).join('');
@@ -1354,7 +1535,7 @@ const tgtCache=new Map();
 function targetComp(ch){let c=tgtCache.get(ch.id+S.settings.cs);if(!c){const st=makeGraph(ch.g,Object.assign({},ch.set,{cs:S.settings.cs}));const p=S;S=st;reindex();let g;try{g=genGLSL(masterId());}finally{S=p;reindex();}c=g;tgtCache.set(ch.id+S.settings.cs,c);}
   const pr=getProg(c.src);c.prog=pr.p?pr:null;return c;}
 function pix(c,mode,t){const N=64,st=simT,yw=yaw;simT=t;yaw=0.6;drawComp(c,N,mode);simT=st;yaw=yw;const px=new Uint8Array(N*N*4);gl.readPixels(0,0,N,N,gl.RGBA,gl.UNSIGNED_BYTE,px);return px;}
-function checkChal(){const c=S.challenge;if(!c||!gl)return;const ch=DAILY.find(x=>x.id===c.id);const tc=targetComp(ch),uc=getComp('main');const res=$('#cres');
+function checkChal(){const c=S.challenge;if(!c||!gl)return;const ch=findCh(c.id);const tc=targetComp(ch),uc=getComp('main');const res=$('#cres');
   if(!uc||!uc.prog){res.textContent='Your graph has a shader error. Fix it first (see Main Preview).';res.className='bad';return;}
   const mode=ch.set.mesh==='sphere'?1:0;const times=tc.usesTime||uc.usesTime?[0.37,1.61,2.93,4.4]:[1];let ok=0,tot=0;
   for(const t of times){const a=pix(uc,mode,t),b=pix(tc,mode,t);for(let i=0;i<a.length;i+=4){const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));if(d<=28)ok++;tot++;}}
@@ -1365,7 +1546,7 @@ function checkChal(){const c=S.challenge;if(!c||!gl)return;const ch=DAILY.find(x
 $('#ccheck').onclick=checkChal;
 $('#chint').onclick=()=>{const c=S.challenge;if(!c)return;const hk=c.date+':'+c.id;DS.hints[hk]=(DS.hints[hk]||0)+1;saveDS();showChal();};
 $('#csol').onclick=()=>{const c=S.challenge;if(!c)return;if(!solArm){solArm=true;$('#csol').textContent='Tap again to reveal';return;}
-  const ch=DAILY.find(x=>x.id===c.id);if(c.date===today()&&!DS.solved[c.date])DS.revealed[c.date]=true;saveDS();const pre=snap();const view=S.view;
+  const ch=findCh(c.id);if(c.date===today()&&!DS.solved[c.date])DS.revealed[c.date]=true;saveDS();const pre=snap();const view=S.view;
   S=makeGraph(ch.g,ch.set);S.view=view;S.challenge=c;sel.clear();syncSettings();autoLayout();pushUndo(pre);showChal();save();requestAnimationFrame(fit);};
 $('#cmin').onclick=()=>{chalEl.classList.toggle('min');$('#cmin').textContent=chalEl.classList.contains('min')?'+':'–';};
 $('#cpast').onclick=openPast;
@@ -1380,7 +1561,7 @@ $('#pastlist').addEventListener('click',e=>{const b=e.target.closest('.lc');if(!
 $('#pastclose').onclick=()=>$('#dailym').hidden=true;
 $('#b_daily').onclick=()=>{if(S.challenge&&S.challenge.date===today()){chalEl.hidden=false;chalEl.classList.remove('min');$('#cmin').textContent='–';return;}startChallenge(today());};
 const ctgt=$('#ctgt'),cctx=ctgt.getContext('2d');
-function drawTarget(){if(!S.challenge||chalEl.hidden||chalEl.classList.contains('min')||!gl)return;const ch=DAILY.find(x=>x.id===S.challenge.id);if(!ch)return;const c=targetComp(ch);if(!c.prog)return;drawComp(c,PV,ch.set.mesh==='sphere'?1:0);cctx.drawImage(glc,0,glc.height-PV,PV,PV,0,0,PV,PV);}
+function drawTarget(){if(!S.challenge||chalEl.hidden||chalEl.classList.contains('min')||!gl)return;const ch=findCh(S.challenge.id);if(!ch)return;const c=targetComp(ch);if(!c.prog)return;drawComp(c,PV,ch.set.mesh==='sphere'?1:0);cctx.drawImage(glc,0,glc.height-PV,PV,PV,0,0,PV,PV);}
 
 
 /* ---------------- node reference ---------------- */
@@ -1524,6 +1705,7 @@ if(validGraph(stored)){adopt(stored);syncSettings();applyView();showLesson();sho
 else{S=newState();applyView();loadLesson('uv');}
 if(!libSeen){openLib();try{localStorage.setItem('sgsim.libseen','1');}catch(_){}}
 if(!gl)errEl.textContent='WebGL2 is not available in this browser, so previews are off.';
+try{if(S.challenge&&S.challenge.date&&!DS.cid[S.challenge.date]){DS.cid[S.challenge.date]=S.challenge.id;saveDS();}}catch(_){}
 updDot();
 window.SGSim={DAILY,startChallenge,checkChal,makeGraph,LIB,loadLesson,D,addNode,connect,structural,getComp,masterId,genHLSL,get S(){return S;}};
 requestAnimationFrame(frame);
