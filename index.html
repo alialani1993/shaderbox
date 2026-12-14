@@ -1620,6 +1620,51 @@ const VFX=[];
       ['Time × −'+sp+' → Vector 2 Y → Tiling And Offset → Gradient Noise (Scale '+sc+').','Subtract 0.5, × '+k+', Add to Screen Position, into Scene Color.'],
       (A,L,N,M)=>{const to=scrollUV(A,L,0,-sp),g=A('Gradient Noise',{Scale:sc});L(to,g,'UV');const sb=A('Subtract',{B:0.5});L(g,sb,'A');const m=mulK(A,L,sb,k),sp2=A('Screen Position'),ad=A('Add');L(sp2,ad,'A');L(m,ad,'B');const s2=A('Scene Color');L(ad,s2,'UV');L(s2,M,'base');});}
 
+  // 22 normal maps: castle walls
+  const NL={mesh:'sphere',lit:'lit',light:'orbit'};
+  f=fam();for(const n of [2,3,4])for(const k of [0.5,1,2]){
+    f(`nwall-${n}-${k}`,`Castle wall, ${n} × ${n} bricks, ${k>1?'deep':k<1?'worn':'crisp'} mortar`,2,NL,
+      `Brick ball. Tiling ${n}. Base = built-in Bricks texture. Normal = built-in Normal map: Bricks (Type Normal) through Normal Strength ${k}. Lit, orbiting light.`,
+      ['Two Sample Texture 2D nodes share one Tiling And Offset ('+n+', '+n+').','The normal one needs Type set to Normal, then Normal Strength '+k+' into the Fragment Normal.'],
+      (A,L,N,M)=>{const to=A('Tiling And Offset',{Tiling:[n,n]}),tx=A('Sample Texture 2D',{},{tex:'bricks'}),nm=A('Sample Texture 2D',{},{tex:'n_bricks',type:'Normal'}),ns=A('Normal Strength',{S:k});L(to,tx,'UV');L(to,nm,'UV');L(nm,ns,'In','RGBA');L(tx,M,'base','RGBA');L(ns,M,'nrm');});}
+  // 23 scales from Voronoi height
+  f=fam();const SC=[['Dragon',[0.35,0.03,0.03],[0.95,0.35,0.1]],['Lizard',[0.1,0.3,0.2],[0.45,0.75,0.35]],['Naga',[0.15,0.1,0.35],[0.4,0.75,0.9]]];
+  for(const [nm,a,b] of SC)for(const cd of [5,8])for(const k of [0.03,0.08]){
+    f(`nscale-${nm}-${cd}-${k}`,`${nm} scales, ${cd>5?'small':'large'}, ${k>0.03?'deep':'shallow'}`,3,NL,
+      `Scales. Height = 1 − Voronoi Out (density ${cd}). Normal = Normal From Height (strength ${k}). Base = Lerp(${CN('dark',a)}, ${CN('light',b)}, height).`,
+      ['Voronoi Out → One Minus gives a dome per cell.','Normal From Height (Strength '+k+') into the Fragment Normal; the same height drives a Lerp for Base Color.'],
+      (A,L,N,M)=>{const vo=A('Voronoi',{CD:cd}),om=A('One Minus');L(vo,om,'In','Out');const nh=A('Normal From Height',{S:k});L(om,nh,'In');L(nh,M,'nrm');const x=A(...QQ(a)),y=A(...QQ(b)),l=A('Lerp');L(x,l,'A');L(y,l,'B');L(om,l,'T');L(l,M,'base');});}
+  // 24 riveted metal
+  f=fam();const MT=[['Steel',[0.55,0.58,0.62]],['Bronze',[0.6,0.42,0.2]],['Copper',[0.72,0.38,0.25]]];
+  for(const [nm,c] of MT)for(const n of [2,4])for(const k of [1,2]){
+    f(`nrivet-${nm}-${n}-${k}`,`${nm} plating, ${n*8} × ${n*8} rivets, ${k>1?'bold':'subtle'}`,2,NL,
+      `Riveted plate. Base ${CN('metal',c)}. Normal = built-in Normal map: Rivets, tiling ${n}, Normal Strength ${k}.`,
+      ['Sample Texture 2D (Normal map: Rivets, Type Normal) with Tiling And Offset ('+n+', '+n+').','Normal Strength '+k+' into the Fragment Normal; a Color into Base Color.'],
+      (A,L,N,M)=>{const to=A('Tiling And Offset',{Tiling:[n,n]}),nm2=A('Sample Texture 2D',{},{tex:'n_bumps',type:'Normal'}),ns=A('Normal Strength',{S:k});L(to,nm2,'UV');L(nm2,ns,'In','RGBA');L(ns,M,'nrm');L(A(...QQ(c)),M,'base');});}
+  // 25 rippling water
+  f=fam();const WC=[['Ocean',[0.05,0.25,0.45]],['Lagoon',[0.05,0.45,0.45]],['Murky pond',[0.15,0.25,0.12]]];
+  for(const [nm,c] of WC)for(const [t1,t2] of [[2,3],[3,4]])for(const sp of [0.03,0.06]){
+    f(`nwater-${nm}-${t1}-${t2}-${sp}`,`${nm} surface, ${t1>2?'choppy':'calm'}, ${sp>0.03?'quick':'slow'}`,3,{mesh:'quad',lit:'lit',light:'orbit'},
+      `Water plane. Two Normal map: Water layers: tiling ${t1} scrolling (${sp}, ${sp}) per second, and tiling ${t2} scrolling (−${sp}, 0). Normal Blend them. Base ${CN('water',c)}.`,
+      ['Time × '+sp+' into both X and Y of one Vector 2 (Offset of layer 1); Time × −'+sp+' into X of another (layer 2).','Two Sample Texture 2D (Normal map: Water, Type Normal) → Normal Blend → Fragment Normal.'],
+      (A,L,N,M)=>{const t=A('Time'),m1=mulK(A,L,t,sp,'Time'),m2=mulK(A,L,t,-sp,'Time'),v1=A('Vector 2'),v2=A('Vector 2');L(m1,v1,'X');L(m1,v1,'Y');L(m2,v2,'X');
+        const to1=A('Tiling And Offset',{Tiling:[t1,t1]}),to2=A('Tiling And Offset',{Tiling:[t2,t2]});L(v1,to1,'Offset');L(v2,to2,'Offset');
+        const w1=A('Sample Texture 2D',{},{tex:'n_waves',type:'Normal'}),w2=A('Sample Texture 2D',{},{tex:'n_waves',type:'Normal'});L(to1,w1,'UV');L(to2,w2,'UV');const bl=A('Normal Blend');L(w1,bl,'A','RGBA');L(w2,bl,'B','RGBA');L(bl,M,'nrm');L(A(...QQ(c)),M,'base');});}
+  // 26 rocky planets
+  f=fam();const PL=[['Moon',[0.25,0.25,0.27],[0.7,0.7,0.68]],['Mars',[0.35,0.12,0.05],[0.85,0.45,0.25]]];
+  for(const [nm,a,b] of PL)for(const sc of [6,12,20])for(const k of [0.04,0.1]){
+    f(`nplanet-${nm}-${sc}-${k}`,`${nm}-like rock, scale ${sc}, ${k>0.04?'rugged':'smooth'}`,2,NL,
+      `Rocky body. Height = Gradient Noise scale ${sc}. Normal = Normal From Height (strength ${k}). Base = Lerp(${CN('low',a)}, ${CN('high',b)}, height).`,
+      ['Gradient Noise (Scale '+sc+') is the height.','Normal From Height (Strength '+k+') → Fragment Normal; the same noise drives a Lerp for Base Color.'],
+      (A,L,N,M)=>{const g=A('Gradient Noise',{Scale:sc}),nh=A('Normal From Height',{S:k});L(g,nh,'In');L(nh,M,'nrm');const x=A(...QQ(a)),y=A(...QQ(b)),l=A('Lerp');L(x,l,'A');L(y,l,'B');L(g,l,'T');L(l,M,'base');});}
+  // 27 crumbling walls (blend)
+  f=fam();for(const n of [2,3])for(const k of [0.5,1])for(const r of [2,4]){
+    f(`ncrumble-${n}-${k}-${r}`,`Crumbling wall, ${n} × ${n} bricks, ${k>0.5?'rough':'weathered'}, ${r>2?'fine':'coarse'} grit`,3,NL,
+      `Old bricks. Tiling ${n}. Base = Bricks texture. Normal = Normal Blend(Normal map: Bricks, Normal map: Rock at tiling ${n*r} through Normal Strength ${k}).`,
+      ['Bricks color and Bricks normal share Tiling ('+n+', '+n+'); the Rock normal gets its own Tiling ('+(n*r)+', '+(n*r)+').','Rock → Normal Strength '+k+' → Normal Blend B; Bricks normal → A.'],
+      (A,L,N,M)=>{const to=A('Tiling And Offset',{Tiling:[n,n]}),tr=A('Tiling And Offset',{Tiling:[n*r,n*r]}),tx=A('Sample Texture 2D',{},{tex:'bricks'}),nb=A('Sample Texture 2D',{},{tex:'n_bricks',type:'Normal'}),nr=A('Sample Texture 2D',{},{tex:'n_rock',type:'Normal'}),ns=A('Normal Strength',{S:k}),bl=A('Normal Blend');
+        L(to,tx,'UV');L(to,nb,'UV');L(tr,nr,'UV');L(nr,ns,'In','RGBA');L(nb,bl,'A','RGBA');L(ns,bl,'B');L(bl,M,'nrm');L(tx,M,'base','RGBA');});}
+
   let s=777123>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
   const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
   fams.forEach(shuf);const basic=BASIC.map(a=>shuf(a.slice()));
@@ -1694,6 +1739,12 @@ const VFX=[];
   portal:([nm,st,sp],h)=>({s:`A ${nm.toLowerCase()} portal the party steps through to reach the next zone.`,k:[`Color: ${h[0]}`,`Twisted around the center with strength ${st}`,`Smooth noise (scale 4) laid out in rings and spirals, tiled 3 around by 2 out, flowing at ${sp}`,'The disc fades out between 0.3 and 0.48 from the center; a white-hot core fades out by 0.12','It glows (Emission); base color black'],c:'Twist the coordinates, then switch to polar coordinates before drawing noise.'}),
   river:([nm,sp,cd],h)=>({s:{River:'A river crossing in a top-down adventure game.',Swamp:'A murky swamp channel in a top-down adventure game.',Lagoon:'A lagoon inlet in a top-down adventure game.'}[nm],k:[`Water blends from ${h[0]} on the left to ${h[1]} on the right`,`Foam on the borders of cell noise (density ${cd}, coordinates tiled 2 × 4, points moving with time)`,'Foam fades in between 0.6 and 0.75',`Flows downward at speed ${sp}`],c:'Cell noise is brightest near its cell borders. Those borders make good foam lines.'}),
   bar:([nm,h0,sp],h)=>({s:`The ${nm.toLowerCase()} bar on the game's HUD, draining and refilling.`,k:[`Bar: 0.9 wide, ${h0} tall, centered`,`Value: sin(time × ${sp}) mapped from −1…1 to 0.1…0.95`,'Filled from the left up to the value, hard edge',`Fill color blends from ${h[0]} at 0 to ${h[1]} at 1 by the value`,'Empty part: #262626; black outside the bar'],c:'The fill is just "is U below the value?". The bar shape is a mask on top.'}),
+  nwall:([n,k])=>({s:`The outer wall of a castle keep in a strategy game. The mortar should look carved in, catching the light as it moves.`,k:['Use the built-in Bricks texture for color and its matching brick normal map',`Bricks repeat ${n} × ${n}`,`Bump depth: ${k} × the map's normal strength`,'Lit, with the orbiting light (already set)'],c:'A normal map does not change the shape. It tells the lighting which way each pixel faces.'}),
+  nscale:([nm,cd,k],h)=>({s:`${nm} hide for a creature in a fantasy RPG. Each scale should bulge out and catch the light.`,k:[`Scales from cell noise, density ${cd}: each one domed, highest at its center`,`Bump depth: ${k} (slope scale)`,`Color from ${h[0]} in the gaps to ${h[1]} on top of each scale`,'Lit, orbiting light'],c:'Any grayscale pattern can be treated as height, and height can be turned into a normal.'}),
+  nrivet:([nm,n,k],h)=>({s:`${nm} hull plating on a steampunk airship.`,k:[`Metal color: ${h[0]}`,`Use the built-in rivets normal map, repeated ${n} × ${n}`,`Bump depth: ${k} ×`,'Lit, orbiting light'],c:'The color can stay flat; the rivets come entirely from the normal map.'}),
+  nwater:([nm,t1,t2,sp],h)=>({s:`A ${nm.toLowerCase()} seen from above in a sailing game. The ripples should keep shifting and never visibly repeat.`,k:[`Water color: ${h[0]}`,`Two layers of the built-in water normal map: one repeated ${t1} × ${t1} drifting (${sp}, ${sp}) per second, one repeated ${t2} × ${t2} drifting (−${sp}, 0)`,'Both layers combined so the detail of each survives','Lit, orbiting light'],c:'Game water is usually a flat plane with two moving normal maps blended together.'}),
+  nplanet:([nm,sc,k],h)=>({s:`A ${nm==='Moon'?'cratered moon':'rusty desert planet'} in a space exploration game.`,k:[`Height from smooth noise, scale ${sc}`,`Bump depth: ${k} (slope scale)`,`Color from ${h[0]} in the low areas to ${h[1]} on the high ground`,'Lit, orbiting light'],c:'The same noise can give both the color and the bumps.'}),
+  ncrumble:([n,k,r])=>({s:`A crumbling dungeon wall: bricks you can still see, but every brick is pitted and rough.`,k:['Brick color and brick normal map, repeated '+n+' × '+n,`Plus the built-in rock normal map, repeated ${n*r} × ${n*r}, at ${k} × strength`,'The two normal maps combined so both kinds of detail survive','Lit, orbiting light'],c:'Two normal maps can be blended. Adding them like colors does not work, because they are directions.'}),
   orb:([nm,p,a0],h)=>({s:`A ${nm.toLowerCase()} scrying orb on a fortune teller's table. You should see the room through it.`,k:[`Color: ${h[0]}`,`See-through amount: ${a0} opacity where it faces you, fully solid at the rim (rim tightness ${p})`,'The rim also glows in the same color','Surface is already Transparent'],c:'Glass looks clearer face-on and more solid at grazing angles. Use that angle as the opacity.'}),
   glass:([nm,k],h)=>({s:`A ${nm.toLowerCase()} glass ball on an alchemist's shelf. The room behind it should bend through the glass.`,k:[`Background read through the ball, pushed by the surface direction × ${k}`,`Tinted ${h[0]}`,'Plus a white rim: edge glow (tightness 3) at half strength','Unlit; Surface is already Transparent'],c:'Read the color behind the object, but from a slightly shifted screen position. The shift is what bends it.'}),
   crys:([nm,cd,k],h)=>({s:`A ${nm.toLowerCase()} crystal the player picks up in a cave. Each cut face should bend the background its own way.`,k:[`Smooth bend: surface direction × 0.05`,`Plus a per-facet bend: ${cd} facets across (cell noise), each shifted by (its random value − 0.5) × ${k}`,`Tinted ${h[0]}, plus a rim glow (tightness 4) at 60%`,'Unlit; Surface is already Transparent'],c:'Refraction plus one random shift per cell. Cell noise gives each facet its own number.'}),
